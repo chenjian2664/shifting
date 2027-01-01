@@ -842,14 +842,14 @@ struct ChatsTests {
   private let macID = DeviceIdentity(), phone = DeviceIdentity()
 
   /// Chat over a server the test scripts, turned on as the settings kept it.
-  private func connect(echo: Duration = .seconds(30), files: FileServer? = nil, folder: URL = .temporaryDirectory.appending(path: UUID().uuidString), background: BackgroundTime = BackgroundTime(begin: { _ in .invalid }, end: { _ in }),
-                       memo: Data? = nil, pin: String? = nil)
+  private func connect(echo: @escaping @MainActor () async throws -> Void = { try await Task.sleep(for: .seconds(30)) }, files: FileServer? = nil, folder: URL = .temporaryDirectory.appending(path: UUID().uuidString), background: BackgroundTime = BackgroundTime(begin: { _ in .invalid }, end: { _ in }),
+                       memo: Data? = nil, pin: String? = nil, hosting: HostingAccounts? = nil)
     async throws -> (chats: Chats, companion: CompanionServer, servers: Servers)
   {
     let defaults = try #require(UserDefaults(suiteName: "chats-\(UUID())"))
     let servers = Servers()
     let companion = CompanionServer(socket: { _, _ in servers.make() })
-    let chats = Chats(server: companion, defaults: defaults, echo: echo, folder: folder, background: background) { files?.way }
+    let chats = Chats(server: companion, hosting: hosting, defaults: defaults, echo: echo, folder: folder, background: background) { files?.way }
     chats.turnOn(who: .anyone)
     let now = Int64(Date.now.timeIntervalSince1970 * 1000)
     let grant = try PairingGrant(grantID: UUID(), claimID: UUID(), macID: macID.id, accountScope: String(repeating: "a", count: 64), macName: "Test Mac",
@@ -994,6 +994,34 @@ struct ChatsTests {
     #expect(went(second) == [one, two, three])
   }
 
+  @Test func laterSettingsKeepPendingPrivacyChangesUntilTheServerConfirmsBoth() async throws {
+    let (chats, _, servers) = try await connect()
+    try await eventually { servers.all.count == 1 }
+    let server = servers.all[0]
+    try welcome(server)
+    let initial = Self.state.replacing(#""messages":"shared""#, with: #""messages":"anyone""#)
+    server.deliver(initial)
+    try await eventually { chats.state.people?.privacy.messages == .anyone }
+
+    chats.changeSettings { $0.privacy.messages = .friends }
+    chats.changeSettings(wait: .zero) { $0.notifications.direct = false }
+    let expected = ChatAction.settings(ChatPrivacy(messages: .friends, requests: .anyone, findable: true, receipts: true),
+                                       ChatNotifications(direct: false, mentions: true, groups: false, showText: true))
+    #expect(asked(server).last == expected.line)
+    try await eventually { chats.state.pendingSettings?.unconfirmed == true }
+    #expect(chats.state.people?.privacy.messages == .anyone)
+
+    let restricted = initial.replacing(#""messages":"anyone""#, with: #""messages":"friends""#)
+    server.deliver(restricted)
+    try await eventually { chats.state.people?.privacy.messages == .friends }
+    #expect(chats.state.settings?.notifications.direct == false)
+    chats.changeSettings()
+    #expect(asked(server).last == expected.line)
+    server.deliver(restricted.replacing(#""direct":true"#, with: #""direct":false"#))
+    try await eventually { chats.state.pendingSettings == nil }
+    #expect(chats.state.people?.privacy.messages == .friends && chats.state.people?.notifications.direct == false)
+  }
+
   @Test func saysWhoMayWriteWithEachConnectionUntilTheServerKeepsIt() async throws {
     let (chats, companion, servers) = try await connect()
     func said(_ server: ScriptedServer) -> Int {
@@ -1040,21 +1068,117 @@ struct ChatsTests {
   }
 
   @Test func aMessageTheServerNeverSendsBackDidNotGo() async throws {
-    let (chats, _, servers) = try await connect(echo: .milliseconds(50))
+    let (chats, _, servers) = try await connect(echo: { try await Task.sleep(for: .milliseconds(50)) })
     try await eventually { servers.all.count == 1 }
     let server = servers.all[0]
     try welcome(server)
     [Self.state, Self.opened, Self.caughtUp].forEach(server.deliver)
     try await eventually { chats.state.caughtUp }
-    var went = false
-    chats.send(ChatOutgoing(id: id(2), conversation: talk, text: "Hi")) { went = true }
+    chats.send(ChatOutgoing(id: id(2), conversation: talk, text: "Hi"))
     #expect(asked(server).last == ChatAction.send(ChatOutgoing(id: id(2), conversation: talk, text: "Hi")).line)
     try await eventually { chats.state.outbox.first?.unsent == true }
-    #expect(!went)
     // Late, but it came: the server has it.
     server.deliver(words(id(2), 2, from: jane))
-    try await eventually { went }
-    #expect(chats.state.outbox.isEmpty)
+    try await eventually { chats.state.outbox.isEmpty }
+  }
+
+  @Test func aTimeoutBelongsOnlyToTheConnectionThatSentItsMessage() async throws {
+    var timers: [CheckedContinuation<Void, Never>] = []
+    var expired = 0
+    let (chats, _, servers) = try await connect(echo: {
+      await withCheckedContinuation { timers.append($0) }
+      expired += 1
+    })
+    let first = try await ready(chats, servers)
+    let mine = ChatOutgoing(id: id(2), conversation: talk, text: "Hi")
+    chats.send(mine)
+    try await eventually { timers.count == 1 }
+    first.end(1001)
+    try await eventually { servers.all.count == 2 }
+    let second = try #require(servers.all.last)
+    try welcome(second)
+    try second.deliver(.account(account(of: phone, from: macID, github: jane, id: macID.id)))
+    [Self.withRoom, Self.opened, Self.caughtUp].forEach(second.deliver)
+    try await eventually { timers.count == 2 }
+    #expect(asked(second).contains(ChatAction.send(mine).line))
+    timers[0].resume()
+    try await eventually { expired == 1 }
+    #expect(chats.state.outbox == [mine])
+    timers[1].resume()
+    try await eventually { chats.state.outbox.first?.unsent == true }
+  }
+
+  enum ReplyChange: CaseIterable {
+    case none, signOut, switchAccount, changedLink, restart
+  }
+
+  @Test(arguments: ReplyChange.allCases) func aGitHubReplyWaitsForChatAndKeepsItsSignInAndDestination(_ change: ReplyChange) async throws {
+    let defaults = try #require(UserDefaults(suiteName: "chat-auth-\(UUID())"))
+    let hosting = HostingAccounts(defaults: defaults, tokens: MemoryHostingTokens(), session: HostingStub.session)
+    let item = ChatItem(repository: "example/project", number: 12)
+    let link = "https://github.com/example/project/pull/12#discussion_r99"
+    let posted = "https://github.com/example/project/pull/12#discussion_r100"
+    let token = HostingStub.route { request in
+      request.method == "GET" ? StubResponse(json: #"{"login":"first"}"#)
+        : StubResponse(json: #"{"data":{"addPullRequestReviewThreadReply":{"comment":{"url":"\#(posted)"}}}}"#)
+    }
+    let other = HostingStub.route { _ in StubResponse(json: #"{"login":"second"}"#) }
+    defer {
+      HostingStub.forget(token)
+      HostingStub.forget(other)
+    }
+    let original = try await hosting.add(provider: .github, serverHost: "github.com", token: token)
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    let (first, companion, servers) = try await connect(folder: folder, hosting: hosting)
+    let socket = try await ready(first, servers)
+    let root = words(id(1), 1).replacing("Message 1 👋", with: link)
+    socket.deliver(root)
+    try await eventually { first.state.conversations[talk]?.message(id(1)) != nil }
+    let comment = HostingComment(actor: "author", body: "Private comment", at: .now, url: link)
+    let thread = HostingThread(path: "src/example.ts", line: 1, resolved: false, outdated: false, comments: [comment], id: "thread", canResolve: true)
+    var facts = HostingItem(title: "Private change", author: "author", state: .open, updatedAt: .now)
+    facts.threads = [thread]
+    first.github.show(sample: [item.key: facts], people: [:])
+    let review = try #require(first.review(message(1, text: link)))
+    let outgoing = ChatOutgoing(id: id(2), conversation: talk, text: "Message 2 👋", thread: id(1))
+    first.send(outgoing, alsoOnGitHub: review)
+    #expect(HostingStub.requests(token).map(\.method) == ["GET"])
+    var chats = first
+    var current = socket
+    switch change {
+    case .signOut, .switchAccount:
+      hosting.remove(original)
+      if change == .switchAccount {
+        _ = try await hosting.add(provider: .github, serverHost: "github.com", token: other)
+      }
+      #expect(chats.github.comment(item, id: 99) == nil)
+      // Even if the replacement sign-in can open the same comment.
+      chats.github.show(sample: [item.key: facts], people: [:])
+    case .changedLink:
+      socket.deliver(root.replacing("discussion_r99", with: "discussion_r98").replacing(#""change":1"#, with: #""change":2"#))
+      try await eventually { chats.state.conversations[talk]?.message(id(1))?.change == 2 }
+    case .restart:
+      companion.stop()
+      let resumed = try await connect(folder: folder, hosting: hosting)
+      chats = resumed.chats
+      current = try await ready(chats, resumed.servers)
+      current.deliver(root)
+      #expect(chats.replies[outgoing.id] == .interrupted(review))
+    case .none: break
+    }
+    current.deliver(words(outgoing.id, 2, from: jane).replacing(#""reaches":[]"#, with: #""thread":"\#(id(1))","reaches":[]"#))
+    try await eventually { chats.state.outbox.isEmpty }
+    if change == .none {
+      try await eventually { chats.replies[outgoing.id] == .posted(posted) }
+      #expect(HostingStub.requests(token).map(\.method) == ["GET", "POST"])
+      #expect(HostingStub.requests(token).last?.json?["variables"] as? [String: String] == ["thread": review.thread, "body": outgoing.text])
+    } else {
+      try await eventually { chats.replies[outgoing.id] == .interrupted(review) }
+      #expect(HostingStub.requests(token).map(\.method) == ["GET"] && !HostingStub.requests(other).contains { $0.method == "POST" })
+      chats.dismissInterruptedReply(outgoing.id)
+      #expect(chats.replies[outgoing.id] == nil)
+    }
+    #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "unsent.json").path))
   }
 
   private static let withRoom = state.replacing(#""blocked":[]"#, with: #""blocked":[],"room":{"used":1000,"most":2000000}"#)
@@ -1284,6 +1408,8 @@ struct ChatsTests {
     let (chats, companion, servers) = try await connect()
     let socket = try await ready(chats, servers)
     chats.drafts["talk"] = "A draft"
+    chats.showPictures(of: sam.id)
+    #expect(!chats.coversPictures(of: sam.id))
     socket.end(1001)
     try await eventually { servers.all.count == 2 }
     let next = servers.all[1]
@@ -1295,6 +1421,9 @@ struct ChatsTests {
     try await eventually { chats.drafts.isEmpty }
     #expect(chats.state.outbox.isEmpty && chats.state.conversations.isEmpty)
     #expect(asked(next) == [ChatAction.catchUp([]).line])
+    [Self.withRoom, Self.opened, Self.caughtUp].forEach(next.deliver)
+    try await eventually { chats.state.caughtUp }
+    #expect(chats.coversPictures(of: sam.id))
   }
 
   /// The chat as its screen shows it, kept up with the messages that come.
@@ -1554,6 +1683,10 @@ struct ChatsTests {
       .conversation(standing(muted: muted, topic: .init(group: id(900), name: "General", last: 1)))
     }
     let everything = ChatFrame.state(people(ChatNotifications(direct: true, mentions: false, groups: true, showText: true)))
+    let history = page([message(1), message(2)], before: 3)
+    let reply = message(3, thread: id(1))
+    #expect(told(everything, topic(muted: false), history, of: news(message(1, change: 4), reply)) == nil)
+    #expect(told(topic(muted: false), history, of: news(message(1, change: 4), message(3, thread: id(1), reaches: [jane.id]))) == 3)
     #expect(told(topic(muted: true), of: news(message(4, thread: id(1), reaches: [jane.id]))) == 4)
     #expect(told(topic(muted: false), of: news(message(4))) == nil && told(everything, topic(muted: false), of: news(message(4))) == 4)
     #expect(told(everything, topic(muted: true), of: news(message(4))) == nil && told(everything, topic(muted: false), of: news(message(4, thread: id(1)))) == nil)

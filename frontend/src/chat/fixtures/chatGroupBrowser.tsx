@@ -41,7 +41,7 @@ const topic = (id: string, name: string, messages: ChatMessage[], more: Partial<
   topic: { group: GROUP, name, last: messages.at(-1)?.number ?? 0 }, unread: 0, mentions: 0, muted: false, pinned: false, pins: [], messages, whole: true, loading: false, past: null, threads: {}, latest: messages.at(-1)?.number ?? 0, change: 0, heard: 0, listed: true, ...more });
 const REVIEW = say(4, LEE, 11, `Pasting this here so it doesn’t get lost before the cut:\n\n${LINK}`, { replies: { count: 1, lastNumber: 5, lastAt: NOON - 5 * 60_000, people: [KIM] } });
 const EARLIER = say(5, KIM, 5, 'Agree. Per mirror, with 30 s as the default.', { thread: REVIEW.id, reaches: [LEE.id] });
-const STATE: ChatState = { ...NO_CHAT, link: 'connected', people: { privacy: { messages: 'shared', requests: 'anyone', findable: true, receipts: true }, notifications: { direct: true, mentions: true, groups: false, showText: false },
+const STATE: ChatState = { ...NO_CHAT, membership: 'dana', link: 'connected', people: { privacy: { messages: 'shared', requests: 'anyone', findable: true, receipts: true }, notifications: { direct: true, mentions: true, groups: false, showText: false },
   friends: [{ github: KIM, shared: 3 }, { github: MIRA, shared: 1 }], incoming: [], outgoing: [], blocked: [], room: { used: 0, most: 300_000_000 } },
 groups: { [GROUP]: { id: GROUP, name: 'harbor/mirror maintainers', general: GENERAL, muted: false, pinned: false, listed: true, people: [{ github: DANA, admin: true }, { github: KIM, admin: false }, { github: LEE, admin: false }] } },
 conversations: Object.fromEntries([
@@ -60,6 +60,9 @@ const did: ChatAction[] = [];
 /** What handing over the next things asked for waits for. */
 let handed: Promise<void> = Promise.resolve();
 const posted: unknown[][] = [];
+let signedIn = DANA.login;
+let checking = Promise.resolve();
+let profileReads = 0;
 let hear: (update: ChatUpdate) => void = () => undefined;
 let updates = 1;
 const tell = async (...events: ChatEvent[]) => { hear({ number: ++updates, events }); await settle(); };
@@ -82,14 +85,24 @@ async function reply(words: string, sentBack = true): Promise<ChatMessage> {
   return mine;
 }
 
-export async function run(): Promise<{ passed: true }> {
+async function mount() {
   Date.now = () => NOON;
   document.hasFocus = () => true;
   const bridge: Record<string, unknown> = {
     getChat: async () => ({ number: 1, state: STATE }), onChat: (callback: typeof hear) => { hear = callback; return () => undefined; }, chat: async (action: ChatAction) => { did.push(action); await handed; },
+    getUserProfile: async () => { profileReads++; await checking; return { login: signedIn }; },
     fetchPullRequestDetailByRef: async (_repo: string, asked: number) => { if (asked !== 482) throw new Error('Not Found'); return pull(); },
     refreshPullRequestDetailByRef: async () => ({ full: true, detail: pull(), status: null }),
-    replyToReviewComment: async (...args: unknown[]) => { posted.push(args); if (posted.length === 2) throw new Error(REFUSED); return pull('Something older', String(args[3])); },
+    replyToReviewComment: async (...args: unknown[]) => {
+      posted.push(args);
+      if (posted.length === 2) throw new Error(REFUSED);
+      const body = String(args[3]);
+      const detail = pull('Something older', body);
+      // The same words from a different person or on a different thread do not identify our reply.
+      detail.recentActivity[0].payload.comments.push(timelineComment({ remoteId: 92, inReplyToId: 77, actor: KIM.login, body }));
+      detail.recentActivity.push(timelineActivity({}, { comments: [timelineComment({ remoteId: 93, inReplyToId: 78, actor: DANA.login, body })] }));
+      return detail;
+    },
     fetchGitHubIssuePreview: async (_owner: string, _repo: string, asked: number) => ({ title: asked === 455 ? 'Downloads never retry after a 503' : 'Cap the retry wait at 30 seconds', body: '', author: 'kim-example', labels: [], updatedAt: '2026-12-22T09:20:00', state: 'open',
       pullRequest: asked === 482, htmlUrl: '', authorAvatarUrl: '' }),
     listWorkspaces: async () => [], searchComposerItems: async (kind: string, search: string) => ITEMS[kind].filter(item => `${item.title} ${item.number}`.toLowerCase().includes(search.toLowerCase())),
@@ -103,6 +116,11 @@ export async function run(): Promise<{ passed: true }> {
   flushSync(() => page.render(<ChatsPage />));
   await until(() => host.querySelector('.chat-embed .lrc') !== null, 'The review comment’s card');
 
+  return host;
+}
+
+export async function run(): Promise<{ passed: true }> {
+  const host = await mount();
   // One row for the group, with what's new in any of its topics.
   assert(host.querySelectorAll('.slate-convo').length === 1 && /harbor\/mirror maintainers.*kim-example: @dana-example can you take the docs\?3$/s.test(text('.slate-convo')), `The group’s row: ${text('.slate-convo')}`);
   const tabs = [...host.querySelectorAll('.chat-topic')].map(tab => [...tab.querySelectorAll('.chat-cut, .slate-convo-unread')].map(part => part.textContent).join());
@@ -146,6 +164,11 @@ export async function thread(): Promise<void> {
   element<HTMLButtonElement>('.slate-thread').click();
   await until(() => last('older') !== undefined, 'The thread is asked for as it opens');
   assert(last('older')?.thread === REVIEW.id, 'That thread');
+  const attempts = () => did.filter(action => action.kind === 'older').length;
+  const first = attempts();
+  await tell({ kind: 'loadFailed', conversation: GENERAL, thread: REVIEW.id, before: Number.MAX_SAFE_INTEGER });
+  textButton('Couldn’t load replies. Try again').click();
+  await until(() => attempts() === first + 1, 'Retry requested the missing page');
   await tell({ kind: 'loading', conversation: GENERAL, thread: REVIEW.id }, { kind: 'messages', conversation: GENERAL, thread: REVIEW.id, messages: [EARLIER], gap: false, before: Number.MAX_SAFE_INTEGER });
   assert(text('.chat-thread .chat-log').includes('Per mirror, with 30 s as the default.'), 'Its replies');
   assert(!text('.chat-pane .chat-log').includes('Per mirror'), 'Which stay out of the topic');
@@ -188,6 +211,55 @@ export async function thread(): Promise<void> {
     await tell({ kind: 'messages', conversation: GENERAL, messages: [here], gap: false });
     assert(posted.at(2) === undefined, `Nothing more goes to GitHub: ${JSON.stringify(posted.at(2))}`);
   }
+}
+
+export async function interrupt(): Promise<void> {
+  element<HTMLInputElement>('.chat-also input').click();
+  await settle();
+  for (const change of [{ text: 'Edited in chat.' }, { deleted: true, text: '' }, { posted: 'https://github.com/harbor/mirror/pull/482#discussion_r103' }]) {
+    const profile = Promise.withResolvers<void>();
+    checking = profile.promise;
+    const before = profileReads;
+    const mine = await reply('Check the current message first.');
+    await until(() => profileReads > before, 'The chat echo started the sign-in check');
+    await tell({ kind: 'messages', conversation: GENERAL, messages: [{ ...mine, ...change, change: ++number }], gap: false });
+    profile.resolve();
+    await settle();
+    assert(posted.length === 2 && did.filter(action => action.kind === 'posted').length === 1, 'No write or confirmation for a superseded reply');
+    if (change.text === 'Edited in chat.') {
+      assert(text('.chat-thread').includes('GitHub reply interrupted'), 'Changed words require review');
+      textButton('Dismiss').click();
+      await settle();
+    }
+    assert(!text('.chat-thread').includes('GitHub reply interrupted'), 'No pending notice for a dismissed, deleted or confirmed reply');
+  }
+  const changed = await reply('Only as the original account.', false);
+  signedIn = LEE.login;
+  await tell({ kind: 'messages', conversation: GENERAL, messages: [changed], gap: false });
+  await until(() => text('.chat-thread').includes('GitHub reply interrupted'), 'A different sign-in requires review');
+  assert(posted.length === 2, 'No comment from the other account');
+  signedIn = DANA.login;
+  const waiting = await reply('Waiting for chat confirmation.', false);
+  window.sessionStorage.setItem('pending-chat', JSON.stringify(waiting));
+  changeInput(box('.chat-thread'), 'Next draft, same member');
+  await settle();
+}
+
+export async function reopen(): Promise<void> {
+  const waiting = JSON.parse(window.sessionStorage.getItem('pending-chat') ?? 'null') as ChatMessage;
+  STATE.outbox = [{ id: waiting.id, conversation: GENERAL, thread: REVIEW.id, text: waiting.text, sentAt: NOON, unsent: false }];
+  await mount();
+  element<HTMLButtonElement>('.slate-thread').click();
+  await until(() => last('older') !== undefined, 'The thread opens again');
+  await tell({ kind: 'loading', conversation: GENERAL, thread: REVIEW.id }, { kind: 'messages', conversation: GENERAL, thread: REVIEW.id, messages: [EARLIER], gap: false, before: Number.MAX_SAFE_INTEGER });
+  const notice = () => text('.chat-thread').includes('GitHub reply interrupted for dana-example');
+  await until(notice, 'The original account is named beside the restored message');
+  assert(box('.chat-thread').value === 'Next draft, same member', 'The same sign-in recovers its unsent draft after restart');
+  assert(element<HTMLAnchorElement>('.chat-thread .slate-sysmsg a').href === LINK, 'The original destination is saved');
+  await tell({ kind: 'messages', conversation: GENERAL, messages: [waiting], gap: false });
+  assert(notice() && posted.length === 0, 'A late echo cannot post after restart');
+  textButton('Dismiss').click();
+  await until(() => !notice(), 'The interruption notice can be dismissed');
 }
 
 /** With little room the thread takes the chat's place. */

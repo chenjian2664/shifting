@@ -2452,6 +2452,91 @@ class TestServerSocket
     }
 
     @Test
+    void aRetryOnlyReturnsGroupActivityToACurrentMember()
+    {
+        String jane = chatAccount(JANE, JANE_GITHUB);
+        String sam = chatAccount(SAM, SAM_GITHUB);
+        befriend(jane, sam);
+        UUID group = UUID.randomUUID();
+        chats.handle(jane, new ChatFrame.NewGroup(group, "Release", ImmutableList.of(SAM_GITHUB.id())));
+        UUID topic = chatId(group);
+        ChatFrame.Send sent = send(topic, "How did it go?");
+        chats.handle(sam, sent);
+        Chats.Handled retry = chats.handle(sam, sent);
+        assertThat(told(retry, sam, ChatFrame.Messages.class).getFirst().messages()).extracting(ChatFrame.Message::id).containsExactly(sent.id());
+        assertThat(told(retry, jane, ChatFrame.class)).isEmpty();
+        assertThat(texts(caughtUp(jane))).containsExactly(sent.text());
+
+        chats.handle(jane, new ChatFrame.RemovePerson(group, SAM_GITHUB.id()));
+        chats.handle(jane, new ChatFrame.React(sent.id(), "👍", true));
+        chats.handle(jane, inThread(topic, "Passed", sent.id()));
+        assertThat(chats.handle(sam, sent)).isEqualTo(Chats.Handled.nothing());
+    }
+
+    @Test
+    void aReplyThatBringsBackAHiddenTopicRestoresItsNewestPageBeforeTheThread()
+    {
+        String jane = chatAccount(JANE, JANE_GITHUB);
+        String sam = chatAccount(SAM, SAM_GITHUB);
+        befriend(jane, sam);
+        UUID group = UUID.randomUUID();
+        UUID topic = UUID.randomUUID();
+        chats.handle(jane, new ChatFrame.NewGroup(group, "Release", ImmutableList.of(SAM_GITHUB.id())));
+        chats.handle(jane, new ChatFrame.NewTopic(topic, group, "Tests"));
+        ChatFrame.Send root = send(topic, "How did it go?");
+        chats.handle(jane, root);
+        long latest = 1;
+        for (int count : ImmutableList.of(4, ChatFrame.MAX_PAGE)) {
+            for (int index = 0; index < count; index++) {
+                chats.handle(jane, send(topic, "Run " + ++latest));
+            }
+            chats.handle(sam, new ChatFrame.Hide(topic));
+            ChatFrame.Send reply = inThread(topic, "Passed", root.id());
+            Chats.Handled back = chats.handle(jane, reply);
+            List<ChatFrame.Messages> pages = told(back, sam, ChatFrame.Messages.class);
+            assertThat(pages).hasSize(2);
+            ChatFrame.Messages history = pages.getFirst();
+            assertThat(history.before()).contains(latest + 1);
+            assertThat(history.messages()).hasSize(Math.min(count + 1, ChatFrame.MAX_PAGE));
+            assertThat(history.messages().getFirst().number()).isEqualTo(Math.max(1, latest - ChatFrame.MAX_PAGE + 1));
+            assertThat(history.messages().getLast().number()).isEqualTo(latest);
+            assertThat(pages.getLast().messages()).extracting(ChatFrame.Message::id).containsExactly(root.id(), reply.id());
+            assertThat(told(back, jane, ChatFrame.Messages.class)).containsExactly(pages.getLast());
+            long seen = pages.getLast().messages().getFirst().change();
+            assertThat(texts(caughtUp(sam, new ChatFrame.CatchUp.Seen(topic, seen)))).isEmpty();
+            latest++;
+        }
+    }
+
+    @Test
+    void removingUnreadMessagesUpdatesDirectAndGroupCounts()
+    {
+        String jane = chatAccount(JANE, JANE_GITHUB);
+        String sam = chatAccount(SAM, SAM_GITHUB);
+        befriend(jane, sam);
+        ChatFrame.Send direct = send(SAM_GITHUB, "A question");
+        assertThat(told(chats.handle(jane, direct), sam, ChatFrame.Conversation.class).getLast().unread()).isOne();
+        assertThat(told(chats.handle(jane, new ChatFrame.Delete(direct.id())), sam, ChatFrame.Conversation.class).getLast().unread()).isZero();
+
+        UUID group = UUID.randomUUID();
+        chats.handle(jane, new ChatFrame.NewGroup(group, "Release", ImmutableList.of(SAM_GITHUB.id())));
+        UUID topic = chatId(group);
+        ChatFrame.Send first = send(topic, "Ready?");
+        chats.handle(sam, first);
+        ChatFrame.Send mention = send(topic, "@jane-example yes");
+        chats.handle(sam, mention);
+        ChatFrame.Send reply = inThread(topic, "Please check", first.id());
+        Chats.Handled sent = chats.handle(jane, reply);
+        assertThat(told(sent, sam, ChatFrame.Conversation.class).getLast().mentions()).isOne();
+        assertThat(told(chats.handle(jane, new ChatFrame.Delete(reply.id())), sam, ChatFrame.Conversation.class))
+                .extracting(ChatFrame.Conversation::unread, ChatFrame.Conversation::mentions).containsExactly(tuple(0, 0));
+        assertThat(told(chats.handle(jane, new ChatFrame.Delete(mention.id())), jane, ChatFrame.Conversation.class))
+                .extracting(ChatFrame.Conversation::unread, ChatFrame.Conversation::mentions).containsExactly(tuple(1, 0));
+        assertThat(told(devices.removePerson(SAM).orElseThrow(), jane, ChatFrame.Conversation.class))
+                .filteredOn(view -> view.id().equals(topic)).extracting(ChatFrame.Conversation::unread).containsExactly(0);
+    }
+
+    @Test
     void whoeverIsThereHearsThatAllSomeoneWroteIsGoneHoweverMuchThatWas()
     {
         String jane = chatAccount(JANE, JANE_GITHUB);

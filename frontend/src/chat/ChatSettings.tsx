@@ -22,7 +22,7 @@ import { AccountRow, MoreMenu, SaveButton, SelectPill, SettingsCard, SettingsRow
 import { settingsRoute } from '../settings/routes';
 import { useInOrder } from '../settings/saves';
 import { fileSize } from '../WebDownloads';
-import { saveChatSettings, useChat } from './chatStore';
+import { chatSession, saveChatSettings, useChat } from './chatStore';
 import { inCommon, keptFor } from './model';
 import SentFiles from './SentFiles';
 import { hasNoChat } from './ServerRow';
@@ -43,7 +43,8 @@ export default function ChatSettings() {
   const contact = people?.contact;
   const days = people?.chatDays;
   const inOrder = useInOrder();
-  const change = (part: Parameters<typeof saveChatSettings>[0]) => inOrder(() => saveChatSettings(part));
+  const session = useChat(chatSession);
+  const change = (part: Parameters<typeof saveChatSettings>[0]) => inOrder(() => saveChatSettings(part, session));
   const open = (route: string) => { window.location.hash = route; };
   const off = link !== 'connected';
   const cover = `Cover ${people?.room === undefined ? '' : 'pictures and '}offensive messages from people who aren’t friends`;

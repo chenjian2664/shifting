@@ -43,20 +43,30 @@ final class Chats {
   /// piece.
   private(set) var across: [UUID: Int] = [:]
   /// The people whose pictures you asked to see, though they aren't your friends.
-  private var shown: Set<Int64>
+  private var shown: Set<String>
   /// The chat each page in front shows, which needs no banner, by page: a thread's is over its chat's.
   @ObservationIgnored var onScreen: [UUID: UUID] = [:]
   /// Says why something didn't go.
   @ObservationIgnored var say: (String) -> Void = { _ in }
 
   enum GitHubReply: Equatable {
-    case posting, failed(String), posted(String)
+    case posting, failed(String), posted(String), interrupted(Review)
+  }
+
+  /// The approval belongs to this sign-in and the comment the person saw when sending.
+  struct Review: Codable, Equatable {
+    let session: UUID
+    let login: String
+    let item: ChatItem
+    let comment: Int64
+    let thread: String
   }
 
   /// A message the server hasn't sent back by now, while connected, didn't go: it gives no answer to one it won't take.
-  @ObservationIgnored private let echo: Duration
+  @ObservationIgnored private let echo: @MainActor () async throws -> Void
   @ObservationIgnored private let defaults: UserDefaults
   @ObservationIgnored private let server: CompanionServer
+  @ObservationIgnored private let hosting: HostingAccounts?
   @ObservationIgnored private var run: UUID?
   /// Who may write to this person, if chosen as chat is turned on, until the server says so, too: a connection, or the app, can end before it heard.
   private var starting: ChatWho? {
@@ -64,8 +74,8 @@ final class Chats {
     set { defaults.set(newValue?.rawValue, forKey: Self.whoKey) }
   }
 
-  /// What waits until the server has a message.
-  @ObservationIgnored private var afterSent: [UUID: @MainActor () async -> Void] = [:]
+  /// Survives the chat acknowledgement until the separate GitHub write finishes.
+  @ObservationIgnored private var pendingReplies: [UUID: Review] = [:]
   /// Words typed and not sent, by conversation or person, or by the thread they're for.
   @ObservationIgnored var drafts: [String: String] = [:]
   /// The server said so since this connection began: an older one drops a device that asks about files.
@@ -73,7 +83,7 @@ final class Chats {
   /// The messages whose files are on their way, each with the one going now and what stops it.
   @ObservationIgnored private var sending: [UUID: (file: UUID, task: Task<Void, any Error>)] = [:]
   /// What went with the connection there is now.
-  @ObservationIgnored private var went: Set<UUID> = []
+  @ObservationIgnored private var went: [UUID: Task<Void, Never>] = [:]
   @ObservationIgnored private var loading: [UUID: Task<URL, any Error>] = [:]
   @ObservationIgnored private(set) lazy var files = ChatFiles(going: folder, way: { [server, ownWay] in ownWay?() ?? server.chatFiles },
                                                               askPass: { [weak self] in self.map { $0.takesFiles && $0.server.send(chat: ChatAction.pass.line) } ?? false },
@@ -92,19 +102,27 @@ final class Chats {
   private static let whoKey = "chatWho"
   private static let shownKey = "chatPicturesShown"
 
-  init(server: CompanionServer, defaults: UserDefaults = .standard, echo: Duration = .seconds(20), isIncluded: Bool = Chats.isInThisBuild,
+  init(server: CompanionServer, hosting: HostingAccounts? = nil, defaults: UserDefaults = .standard, echo: @escaping @MainActor () async throws -> Void = { try await Task.sleep(for: .seconds(20)) }, isIncluded: Bool = Chats.isInThisBuild,
        folder: URL = .applicationSupportDirectory.appending(path: "Chats", directoryHint: .isDirectory), background: BackgroundTime = BackgroundTime(),
        files: (@MainActor @Sendable () -> ChatFiles.Way?)? = nil)
   {
     self.folder = folder
     self.background = background
     self.server = server
+    self.hosting = hosting
     self.defaults = defaults
     self.echo = echo
     self.isIncluded = isIncluded
     ownWay = files
-    shown = Set((defaults.array(forKey: Self.shownKey) as? [Int] ?? []).map(Int64.init))
+    shown = Set(defaults.stringArray(forKey: Self.shownKey) ?? [])
     isOn = isIncluded && defaults.bool(forKey: Self.onKey)
+    hosting?.onGitHubChange = { [weak self] in
+      guard let self else { return }
+      github.reset()
+      for (id, review) in pendingReplies where replies[id] == nil {
+        replies[id] = .interrupted(review)
+      }
+    }
     server.onChat = { [weak self] in self?.take($0) }
     server.update(chat: isOn)
   }
@@ -182,8 +200,9 @@ final class Chats {
         starting = nil
       }
       drafts = [:]
-      afterSent = [:]
+      pendingReplies = [:]
       replies = [:]
+      github.reset()
       let left = state.outbox.flatMap(\.files) + waiting.values.joined().compactMap(\.ready)
       state = ChatState()
       keepUnsent()
@@ -192,7 +211,7 @@ final class Chats {
       takesFiles = false
       waiting = [:]
       across = [:]
-      went = []
+      cancelEchoes()
       sending.values.forEach { $0.task.cancel() }
       loading.values.forEach { $0.cancel() }
       Task {
@@ -211,7 +230,7 @@ final class Chats {
       state.link = link
     }
     if link != .connected || chat.run != run {
-      went = []
+      cancelEchoes()
     }
     let starts = chat.run != nil && chat.run != run && link == .connected
     if chat.run != run {
@@ -260,14 +279,25 @@ final class Chats {
         there.forEach { across[$0.id] = nil }
         Task { await files.release(there) }
       }
-      // What was kept when the app was last left doesn't wait any more.
-      if state.outbox.count < before.outbox.count {
-        keepUnsent()
-      }
+      var changed = state.outbox.count < before.outbox.count
       for message in page.messages {
-        if let next = afterSent.removeValue(forKey: message.id) {
-          Task { await next() }
+        went.removeValue(forKey: message.id)?.cancel()
+        guard let review = pendingReplies[message.id] else { continue }
+        if message.deleted || message.posted != nil {
+          pendingReplies[message.id] = nil
+          replies[message.id] = nil
+          changed = true
+        } else if replies[message.id] == nil, let outgoing = before.outbox.first(where: { $0.id == message.id }) {
+          guard outgoing.conversation == page.conversation, message.from.id == me?.id, message.thread == outgoing.thread, message.text == outgoing.text else {
+            replies[message.id] = .interrupted(review)
+            continue
+          }
+          replies[message.id] = .posting
+          Task { await replyOnGitHub(outgoing, to: review) }
         }
+      }
+      if changed {
+        keepUnsent()
       }
     case .caughtUp:
       restore()
@@ -280,11 +310,24 @@ final class Chats {
   /// Mac's chat tells the server: it can ask GitHub which are public.
   private func begin() {
     if let people = state.people, let who = starting, people.privacy.messages != who {
-      var privacy = people.privacy
-      privacy.messages = who
-      _ = server.send(chat: ChatAction.settings(privacy, people.notifications).line)
+      changeSettings { $0.privacy.messages = who }
     }
     _ = server.send(chat: ChatAction.catchUp(state.conversations.values.filter { $0.change > 0 }.map { ($0.id, $0.change) }).line)
+  }
+
+  func changeSettings(wait: Duration = .seconds(10), _ change: (inout ChatPeople) -> Void = { _ in }) {
+    guard var people = state.settings else { return }
+    change(&people)
+    guard act(.settings(people.privacy, people.notifications)) else { return }
+    if starting != nil {
+      starting = people.privacy.messages
+    }
+    let pending = ChatState.PendingSettings(privacy: people.privacy, notifications: people.notifications)
+    state.pendingSettings = pending
+    Task { [weak self] in
+      guard await (try? Task.sleep(for: wait)) != nil, let self, state.pendingSettings?.id == pending.id else { return }
+      state.pendingSettings?.unconfirmed = true
+    }
   }
 
   // MARK: Leaving the app
@@ -297,6 +340,7 @@ final class Chats {
     /// Where what's among them goes sealed.
     let memo: Set<UUID>
     let messages: [ChatOutgoing]
+    let pendingReplies: [UUID: Review]?
   }
 
   private static let reminder = "chat-unsent"
@@ -345,11 +389,12 @@ final class Chats {
     // Until it caught up, what waits from last time isn't here yet.
     guard isRestored, !isSample else { return }
     let place = folder.appending(path: "unsent.json")
-    if state.outbox.isEmpty {
+    if state.outbox.isEmpty, pendingReplies.isEmpty {
       try? FileManager.default.removeItem(at: place)
     } else if let origin = server.chatServer, let account = server.chatAccount?.id, let from = me?.id {
       try? ChatFiles.make(folder)
-      try? JSONEncoder().encode(Unsent(server: origin, account: account, from: from, memo: memo.conversations, messages: state.outbox)).write(to: place, options: .atomic)
+      let unsent = Unsent(server: origin, account: account, from: from, memo: memo.conversations, messages: state.outbox, pendingReplies: pendingReplies)
+      try? JSONEncoder().encode(unsent).write(to: place, options: .atomic)
     }
   }
 
@@ -360,6 +405,11 @@ final class Chats {
     let kept = (try? Data(contentsOf: folder.appending(path: "unsent.json"))).flatMap { try? JSONDecoder().decode(Unsent.self, from: $0) }
     if let kept, kept.server == server.chatServer, kept.account == server.chatAccount?.id, kept.from == me?.id {
       memo.remember(kept.memo)
+      // A previous run may already have reached GitHub. Only chat delivery can safely retry.
+      for (id, review) in kept.pendingReplies ?? [:] {
+        pendingReplies[id] = review
+        replies[id] = .interrupted(review)
+      }
       let known = Set(state.outbox.map(\.id) + state.conversations.values.flatMap(\.messages).map(\.id))
       state.outbox.insert(contentsOf: kept.messages.filter { !known.contains($0.id) }, at: 0)
     } else {
@@ -417,20 +467,20 @@ final class Chats {
     return true
   }
 
-  /// Sends words, which show at once and stay in the outbox until the server sends them back; `next` runs once it has.
-  func send(_ message: ChatOutgoing, then next: (@MainActor () async -> Void)? = nil) {
+  /// Sends words, which show at once and stay in the outbox until the server sends them back.
+  func send(_ message: ChatOutgoing, alsoOnGitHub review: Review? = nil) {
     guard !isSample else {
       say(String(localized: "Sample data · nothing was sent"))
       return
     }
     state.outbox.removeAll { $0.id == message.id }
     state.outbox.append(message)
+    if let review {
+      pendingReplies[message.id] = review
+    }
     // A crash gives no warning, unlike leaving the app.
     keepUnsent()
-    if let next {
-      afterSent[message.id] = next
-    }
-    went.remove(message.id)
+    went.removeValue(forKey: message.id)?.cancel()
     deliverWaiting()
   }
 
@@ -447,7 +497,9 @@ final class Chats {
   func discard(_ id: UUID) {
     let files = outgoing(id)?.files ?? []
     state.outbox.removeAll { $0.id == id }
-    afterSent[id] = nil
+    went.removeValue(forKey: id)?.cancel()
+    pendingReplies[id] = nil
+    replies[id] = nil
     sending[id]?.task.cancel()
     drop(files)
   }
@@ -480,7 +532,7 @@ final class Chats {
   /// Sends all that waits, in the order it was written. A message written while a connection is new would otherwise overtake what waited for
   /// that connection, for everyone and for good.
   private func deliverWaiting() {
-    for message in state.outbox where !message.unsent && !went.contains(message.id) {
+    for message in state.outbox where !message.unsent && went[message.id] == nil {
       if message.files.isEmpty {
         guard post(message) else { break }
         // Files take their time, and what's written after them goes on.
@@ -531,13 +583,17 @@ final class Chats {
     // A note without the key to seal it waits for that, and nothing else for the note.
     guard let action = memo.has(message.conversation) ? memo.send(message) : .send(message) else { return true }
     guard server.send(chat: action.line) else { return false }
-    went.insert(message.id)
-    Task { [weak self, echo] in
-      try? await Task.sleep(for: echo)
-      guard let self, state.link == .connected, let index = state.outbox.firstIndex(where: { $0.id == message.id }) else { return }
+    went[message.id] = Task { [weak self, echo] in
+      try? await echo()
+      guard !Task.isCancelled, let self, state.link == .connected, let index = state.outbox.firstIndex(where: { $0.id == message.id }) else { return }
       state.outbox[index].unsent = true
     }
     return true
+  }
+
+  private func cancelEchoes() {
+    went.values.forEach { $0.cancel() }
+    went = [:]
   }
 
   /// The page of messages before a number, in a thread or not.
@@ -566,18 +622,54 @@ final class Chats {
     _ = server.send(chat: ChatAction.read(conversation.id, number: number).line)
   }
 
-  /// Posts what you wrote in a chat thread to the review thread it's about too, with this iPhone's own GitHub sign-in, once the chat
-  /// has it. `post` returns the new comment's address.
-  func replyOnGitHub(_ id: UUID, post: () async throws -> String) async {
-    replies[id] = .posting
+  /// Only a single readable review comment gives the reply an unambiguous destination.
+  func review(_ under: ChatMessage) -> Review? {
+    guard !under.deleted, let account = isSample ? HostingAccount.sample : hosting?.github else { return nil }
+    let comments = ChatLink.links(in: under.text).compactMap { link -> (ChatItem, Int64)? in
+      if case let .comment(item, id) = link.kind {
+        return (item, id)
+      }
+      return nil
+    }
+    guard comments.count == 1, let (item, id) = comments.first, let thread = github.comment(item, id: id)?.thread.id else { return nil }
+    return Review(session: github.session, login: account.login, item: item, comment: id, thread: thread)
+  }
+
+  /// After chat confirms the message, check that neither the sign-in nor the thread changed while it waited.
+  private func replyOnGitHub(_ message: ChatOutgoing, to target: Review) async {
+    let id = message.id
+    guard replies[id] == .posting else { return }
+    guard !isSample, let conversation = message.conversation, let root = message.thread, let under = state.conversations[conversation]?.message(root),
+          review(under) == target, let hosting, let account = hosting.github, let client = hosting.client(for: account) as? GitHubClient
+    else {
+      replies[id] = .interrupted(target)
+      return
+    }
     do {
-      let url = try await post()
+      let posted = try await client.reply(thread: target.thread, body: message.text)
+      guard replies[id] == .posting else { return }
+      guard let url = posted else { throw HostingWriteError.unknown }
       replies[id] = .posted(url)
       // ponytail: with chat gone meanwhile only this iPhone says so; the others see it once this is sent again.
       _ = server.send(chat: ChatAction.posted(id, url).line)
+    } catch HostingWriteError.unknown {
+      if replies[id] == .posting {
+        replies[id] = .interrupted(target)
+      }
+      return
     } catch {
+      guard replies[id] == .posting else { return }
       replies[id] = .failed((error as? HostingWriteError).map(CommentSheet.failure) ?? error.localizedDescription)
     }
+    pendingReplies[id] = nil
+    keepUnsent()
+  }
+
+  func dismissInterruptedReply(_ id: UUID) {
+    guard case .interrupted? = replies[id] else { return }
+    pendingReplies[id] = nil
+    replies[id] = nil
+    keepUnsent()
   }
 
   // MARK: Files
@@ -681,16 +773,28 @@ final class Chats {
     loading[file.id]?.cancel()
   }
 
+  private func pictureKey(_ person: Int64) -> String? {
+    if isSample {
+      return "sample \(person)"
+    }
+    guard let origin = server.chatServer, let account = server.chatAccount?.id, let from = me?.id else { return nil }
+    return "\(origin) \(account) \(from) \(person)"
+  }
+
   /// Whether someone's pictures wait until you ask to see them: always for people who aren't your friends, unless you said otherwise in
   /// Settings.
   func coversPictures(of person: Int64) -> Bool {
-    guard let people = state.people, people.privacy.cover != false, person != me?.id, !shown.contains(person) else { return false }
+    guard let people = state.people, people.privacy.cover != false, person != me?.id else { return false }
+    if let key = pictureKey(person), shown.contains(key) {
+      return false
+    }
     return !people.friends.contains { $0.github.id == person }
   }
 
   func showPictures(of person: Int64) {
-    shown.insert(person)
-    defaults.set(shown.map(Int.init), forKey: Self.shownKey)
+    guard let key = pictureKey(person) else { return }
+    shown.insert(key)
+    defaults.set(Array(shown), forKey: Self.shownKey)
   }
 
   // MARK: Notifications

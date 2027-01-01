@@ -17,5 +17,5 @@ import { runBrowserFixture, deadline, type ScenarioResult } from '../fixtures/br
 it('draws Chats before anything is known of them, and loses no words to a slow or failing server', async () => {
   const results = await runBrowserFixture<ScenarioResult[]>({ prefix: 'shifting-chat-early-', entry: 'src/chat/fixtures/chatEarlyBrowser.tsx', global: 'ChatEarly', styles: true, width: 1280, height: 800 });
   expect(results.filter(result => result.error !== undefined)).toEqual([]);
-  expect(results).toHaveLength(8);
+  expect(results).toHaveLength(9);
 }, deadline(40_000));

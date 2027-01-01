@@ -534,7 +534,10 @@ class TestChatFiles
         assertThat(onDisk()).hasSize(3);
         assertThat(sam.get(three.get(0).id(), "").statusCode()).isEqualTo(404);
         chats.handle(jane.id, new ChatFrame.DropFile(three.get(1).id()));
-        assertThat(heard(chats.handle(jane.id, new ChatFrame.DropFile(three.get(2).id())), sam)).extracting(Message::deleted).containsExactly(true);
+        Chats.Handled last = chats.handle(jane.id, new ChatFrame.DropFile(three.get(2).id()));
+        assertThat(heard(last, sam)).extracting(Message::deleted).containsExactly(true);
+        assertThat(last.tells().stream().filter(tell -> tell.accountId().equals(sam.id)).map(Chats.Tell::frame)
+                .filter(ChatFrame.Conversation.class::isInstance).map(ChatFrame.Conversation.class::cast)).extracting(ChatFrame.Conversation::unread).containsExactly(1);
         assertThat(onDisk()).isEmpty();
         assertThat(jane.room().used()).isZero();
 
@@ -838,6 +841,13 @@ class TestChatFiles
         ChatFrame.Send rude = send(talk, "", sam.sends("rude.png", PNG), sam.sends("rude.zip", random(700)));
         chats.handle(sam.id, rude);
         chats.handle(jane.id, new ChatFrame.Report(Optional.of(rude.id()), Optional.empty(), ChatFrame.Report.Reason.SEXUAL, Optional.empty(), false));
+
+        // Outside the message, too, the reporter doesn't see what they reported. The other files and the sender's own list stay.
+        ListedFiles pictures = (ListedFiles) chats.handle(jane.id, new ListFiles(Which.PICTURES, Optional.of(talk), 0)).answers().getFirst();
+        assertThat(pictures.files()).isEmpty();
+        assertThat(pictures.count()).isZero();
+        assertThat(jane.lists(Which.OTHERS, Optional.of(talk))).extracting(sent -> sent.file().name()).containsExactly("invoice.exe");
+        assertThat(sam.lists(Which.PICTURES, Optional.of(talk))).extracting(Sent::file).containsExactly(rude.files().getFirst());
 
         List<Said> said = chats.state(admin.id).orElseThrow().reports().orElseThrow().waiting().getFirst().said();
         assertThat(said).extracting(each -> each.files().stream().map(File::name).toList()).endsWith(List.of("invoice.exe"), List.of("rude.png", "rude.zip"));

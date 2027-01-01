@@ -23,7 +23,7 @@ import { useChat, useChatAct } from './chatStore';
 import { BackToChats, blocking, RequestButtons } from './DirectChat';
 import { canReport, chatRoute, inCommon, keptWords, messageRequests, other, person } from './model';
 import { openProfile, PersonCard } from './PersonCard';
-import { Kept, ReportDialog, type Reported } from './Report';
+import { Covered, ReportDialog, RequestNote, type Reported } from './Report';
 import { useComing } from './useComing';
 
 /** Who asks to be your friend, who writes without being one, and whom you asked; the person of the card picked shows beside them. */
@@ -62,11 +62,11 @@ export default function Requests() {
       {cards.length === 0 && (coming ?? <p className="chat-muted">Nobody’s waiting.</p>)}
       {incoming.length > 0 && <div className="chat-group">
         <h2>Friend requests <span className="chat-muted">{incoming.length}</span></h2>
-        {incoming.map(({ id, person: { github, shared }, note, askedAt, offensive }) => box(id, github, [inCommon(shared), ago(askedAt)],
-          note !== undefined && <Covered why={keptWords(state.people, { members: [] }, { id, from: github, text: note, sentAt: askedAt, offensive })}><p className="chat-note">{note}</p></Covered>, <>
-            <WaitButton size="sm" onClick={() => act({ kind: 'answer', request: id, choice: 'accept' })}>Accept</WaitButton>
-            <WaitButton variant="outline" size="sm" onClick={() => act({ kind: 'answer', request: id, choice: 'decline' })}>Decline</WaitButton>
-            {more({ person: github })}</>))}
+        {incoming.map(request => box(request.id, request.person.github, [inCommon(request.person.shared), ago(request.askedAt)],
+          <RequestNote request={request} />, <>
+            <WaitButton size="sm" onClick={() => act({ kind: 'answer', request: request.id, choice: 'accept' })}>Accept</WaitButton>
+            <WaitButton variant="outline" size="sm" onClick={() => act({ kind: 'answer', request: request.id, choice: 'decline' })}>Decline</WaitButton>
+            {more({ person: request.person.github })}</>))}
       </div>}
       {messages.length > 0 && <div className="chat-group">
         <div className="chat-two"><h2>Message requests <span className="chat-muted">{messages.length}</span></h2>
@@ -95,10 +95,4 @@ export default function Requests() {
     <AskedDialog asked={asked} onClose={() => setAsked(null)} />
     {reported !== null && <ReportDialog reported={reported} onClose={() => setReported(null)} />}
   </>;
-}
-
-/** Someone's words, once you ask to see them if they're kept from you, and again when that's for another reason. */
-function Covered({ why, children }: { why: string | null; children: ReactNode }) {
-  const [shown, setShown] = useState<string | null>(null);
-  return why === null || why === shown ? children : <Kept why={why} className="chat-note" onShow={() => setShown(why)} />;
 }

@@ -23,6 +23,7 @@ import { useModalDialog } from '../useModalDialog';
 import { useChat, useChatAct } from './chatStore';
 import { chatRoute, cleaned, inCommon, peopleHere, typedLogin } from './model';
 import { PersonCard } from './PersonCard';
+import { RequestNote } from './Report';
 import '../css/confirm-dialog.css';
 
 /** Someone to ask, or a GitHub user `outside` this server. */
@@ -104,7 +105,7 @@ function Standing({ pick, state, server, act, onClose }: { pick: Pick; state: Ch
   </>;
   if (theirs !== undefined) return <>
     <p className="chat-muted">{login} asked to be friends.</p>
-    {theirs.note !== undefined && <p className="chat-note">{theirs.note}</p>}
+    <RequestNote request={theirs} />
     <div className="chat-add__foot"><WaitButton variant="outline" onClick={() => act({ kind: 'answer', request: theirs.id, choice: 'decline' })}>Decline</WaitButton>
       <WaitButton onClick={() => act({ kind: 'answer', request: theirs.id, choice: 'accept' })}>Accept</WaitButton></div>
   </>;

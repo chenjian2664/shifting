@@ -39,7 +39,7 @@ final class CompanionAppDelegate: NSObject, UIApplicationDelegate {
       sync = CompanionSyncService()
       connection = CloudConnectionService()
     #endif
-    chats = Chats(server: sync.server)
+    chats = Chats(server: sync.server, hosting: sync.hosting)
     super.init()
     #if DEBUG
       // Screenshots and design comparisons start in "Explore with sample data".
@@ -58,7 +58,7 @@ final class CompanionAppDelegate: NSObject, UIApplicationDelegate {
     self.store = store
     self.sync = sync
     self.connection = connection
-    chats = Chats(server: sync.server)
+    chats = Chats(server: sync.server, hosting: sync.hosting)
     super.init()
   }
 

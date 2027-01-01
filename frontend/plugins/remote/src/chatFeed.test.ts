@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { applyChat, type ChatState, type ChatUpdate } from './chat';
+import { applyChat, NEWEST, type ChatState, type ChatUpdate } from './chat';
 import { ChatFeed, type ChatFeedHost, type ChatUnsent } from './chatFeed';
 import { Memo } from './memo';
 
@@ -97,6 +97,67 @@ it('says what this Mac works in and holds on each connection, and sends again wh
   expect(updates.map(update => update.number)).toEqual(updates.map((_, index) => index + 1));
   const window = updates.flatMap(update => update.events).reduce<ChatState>(applyChat, { ...feed.snapshot().state, link: 'unknown', people: null, conversations: {}, outbox: [] });
   expect(window).toEqual(feed.snapshot().state);
+  feed.close();
+});
+
+it('loads the first thread page through the wire validators, including a retry and an echoed reply', async () => {
+  const { feed, helper, sent, says, connected } = connect();
+  await connected('one');
+  await says(people, talk(), messages(1, SAM, { id: WORDS }), { kind: 'caughtUp' });
+  const older = { kind: 'older', conversation: TALK, thread: WORDS, before: NEWEST };
+  const thread = () => feed.now.conversations[TALK].threads[WORDS];
+  await expect(feed.act({ ...older, before: NEWEST + 1 })).rejects.toThrow();
+  helper.mockRejectedValueOnce(new Error('Busy'));
+  await expect(feed.act(older)).rejects.toThrow('Busy');
+  expect(thread()).toMatchObject({ loading: false, failedBefore: NEWEST });
+  await feed.act(older);
+  expect(sent.at(-1)).toEqual(older);
+  expect(thread().loading).toBe(true);
+  await says({ ...messages(2, SAM, { thread: WORDS }), thread: WORDS, before: NEWEST });
+  expect(thread()).toMatchObject({ loading: false, whole: true, messages: [{ number: 2 }] });
+  const reply = messages(3, JANE, { thread: WORDS });
+  const { id, text } = reply.messages[0];
+  await feed.act({ kind: 'send', conversation: TALK, thread: WORDS, id, text });
+  await says(reply);
+  expect(feed.now.outbox).toEqual([]);
+  expect(thread().messages.map(message => message.number)).toEqual([2, 3]);
+  feed.close();
+});
+
+it('offers retry after a busy helper without waiting for a reconnect', async () => {
+  const { feed, helper, sent, says, connected } = connect();
+  await connected('one');
+  await says(people, talk(), { kind: 'caughtUp' });
+  const action = { kind: 'send', id: WORDS, conversation: TALK, text: 'Hi' };
+  helper.mockRejectedValueOnce(new Error('Busy'));
+  await feed.act(action);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(feed.now.outbox).toMatchObject([{ unsent: true }]);
+  await feed.act(action);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sent.filter(each => each.kind === 'send')).toEqual([action]);
+  await says(messages(1, JANE, { id: WORDS }));
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(feed.now.outbox).toEqual([]);
+  feed.close();
+});
+
+it('restores a hidden topic from its history page without announcing old messages', async () => {
+  const { feed, notify, says, connected } = connect();
+  await connected('one');
+  const topic = { group: WORDS, name: 'General', last: 6 };
+  const standing = talk({ members: [{ github: JANE, read: 0 }], topic });
+  await says({ ...people, notifications: { ...people.notifications, groups: true } }, { kind: 'caughtUp' }, { ...standing, status: 'hidden' });
+  const restored = [1, 2, 3, 4, 5].map(number => messages(number).messages[0]);
+  await says(standing, { ...messages(1), before: 6, messages: restored });
+  expect(feed.now.conversations[TALK].change).toBe(0);
+  const reply = messages(6, SAM, { thread: restored[0].id });
+  await says({ ...reply, messages: [{ ...restored[0], change: 7 }, ...reply.messages] });
+  expect(notify).not.toHaveBeenCalled();
+  expect(feed.now.conversations[TALK].messages.map(message => message.number)).toEqual([1, 2, 3, 4, 5]);
+  expect(feed.now.conversations[TALK].change).toBe(7);
+  await says(messages(7, SAM, { change: 8, thread: restored[0].id, reaches: [JANE.id] }));
+  expect(notify.mock.calls.map(([message]) => message.number)).toEqual([7]);
   feed.close();
 });
 
@@ -189,6 +250,7 @@ it('keeps unsent messages and files with the same server key and device membersh
   expect(same.feed.membershipId).toBeNull();
   await same.connected('restart');
   expect(same.feed.membershipId).toEqual(first.feed.membershipId);
+  expect(same.feed.now.membership).toEqual(first.feed.membershipId);
   expect(same.feed.now.outbox).toMatchObject([{ id: WORDS }]);
   same.feed.close();
   for (const changed of [{ ...membership, key: 'b'.repeat(64) }, { ...membership, joinedAt: 11 }]) {
@@ -205,6 +267,25 @@ it('keeps unsent messages and files with the same server key and device membersh
   expect(first.feed.files.has(LOG)).toBe(false);
   expect(first.sent.filter(({ kind }) => kind === 'send')).toEqual([]);
   first.feed.close();
+});
+
+it('waits for an identified account before accepting chat history or replies', async () => {
+  const membership = { joinedAt: 0 };
+  const { feed, sent, connected, says } = connect(4096, { kept: {} }, JANE, membership);
+  await connected('one');
+  await says(people, talk(), { kind: 'caughtUp' });
+  expect(feed.now.people).toBeNull();
+  expect(feed.now.membership).toBeUndefined();
+  await expect(feed.act({ kind: 'send', id: WORDS, conversation: TALK, text: 'Hello' })).rejects.toThrow('confirm your account');
+  expect(feed.now.outbox).toEqual([]);
+  membership.joinedAt = 1;
+  await feed.hint();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sent).toContainEqual({ kind: 'catchUp', seen: [] });
+  await says(people, talk(), { kind: 'caughtUp' });
+  expect(feed.now.membership).toBeDefined();
+  expect(feed.now.conversations[TALK].id).toBe(TALK);
+  feed.close();
 });
 
 it('does not send to a new connection while the helper is checking its account', async () => {

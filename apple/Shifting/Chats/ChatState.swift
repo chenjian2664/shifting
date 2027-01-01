@@ -109,6 +109,14 @@ struct ChatConversation: Equatable, Identifiable {
 /// What this iPhone keeps of its chats, in memory: it starts from the server each time the app does, and catches up after each
 /// connection. The Mac's `chat.ts` keeps the same by the same rules.
 struct ChatState: Equatable {
+  /// Settings replace the entire record. Keep the latest edit separate from what the server confirmed.
+  struct PendingSettings: Equatable {
+    let id = UUID()
+    let privacy: ChatPrivacy
+    let notifications: ChatNotifications
+    var unconfirmed = false
+  }
+
   /// Where chat stands: off, not connected, connected, on a server that has no chat, or kept off it by an admin.
   enum Link: Equatable {
     case off, connecting, connected, unsupported, suspended
@@ -121,6 +129,15 @@ struct ChatState: Equatable {
   var caughtUp = false
   /// Nil until the server says; it never does to someone without a GitHub username on their account.
   var people: ChatPeople?
+  var pendingSettings: PendingSettings?
+
+  var settings: ChatPeople? {
+    guard var people, let pendingSettings else { return people }
+    people.privacy = pendingSettings.privacy
+    people.notifications = pendingSettings.notifications
+    return people
+  }
+
   var conversations: [UUID: ChatConversation] = [:]
   var groups: [UUID: ChatGroup] = [:]
   /// The groups the server listed since this run started.
@@ -153,6 +170,9 @@ struct ChatState: Equatable {
     switch frame {
     case let .state(people):
       self.people = people
+      if pendingSettings?.privacy == people.privacy, pendingSettings?.notifications == people.notifications {
+        pendingSettings = nil
+      }
       if let memo = people.memo {
         let standing = ChatStanding(id: memo.conversation, status: .open, members: [.init(github: memo.github)], unread: 0, mentions: 0, muted: false)
         // What came in it before it was named wasn't sealed, so it isn't theirs.
@@ -168,6 +188,9 @@ struct ChatState: Equatable {
     case let .conversation(standing):
       guard standing.status != .hidden else {
         conversations[standing.id] = nil
+        // Changes while hidden are not delivered, even for replies still in the last search.
+        searched?.hits.removeAll { $0.conversation == standing.id }
+        searchedWithin?.hits.removeAll { $0.conversation == standing.id }
         // Without members it's over: who left the server isn't to be found there any more either.
         if standing.members.isEmpty {
           found = nil
@@ -179,6 +202,8 @@ struct ChatState: Equatable {
     case let .messages(page):
       outbox.removeAll { waiting in page.messages.contains { $0.id == waiting.id } }
       conversations[page.conversation]?.receive(page, catching: catching)
+      searched?.update(page)
+      searchedWithin?.update(page)
     case let .pins(pins): conversations[pins.conversation]?.pins = pins.pins
     case let .searched(page): take(page)
     case let .listedFiles(page): take(page)
@@ -207,6 +232,11 @@ struct ChatState: Equatable {
   /// A search's first page takes the last one's place, and the next ones join it. A message that came meanwhile moves the rest on, so
   /// one can come twice.
   private mutating func take(_ page: ChatSearched) {
+    // A reply to a search may arrive after news of an edit or deletion.
+    var page = page
+    page.hits = page.hits.compactMap { hit in
+      hit.updated(with: message(hit.message.id, in: hit.conversation), query: page.query)
+    }
     let place = page.within == nil ? \ChatState.searched : \.searchedWithin
     guard page.page > 0 else {
       self[keyPath: place] = page
@@ -250,12 +280,34 @@ struct ChatState: Equatable {
   }
 }
 
+private extension ChatSearched {
+  /// A search can hold messages older than the conversation's loaded history.
+  mutating func update(_ page: ChatPage) {
+    guard hits.contains(where: { $0.conversation == page.conversation }) else { return }
+    hits = hits.compactMap { hit in
+      guard hit.conversation == page.conversation else { return hit }
+      guard let current = page.messages.first(where: { $0.id == hit.message.id }) else { return page.gap ? nil : hit }
+      return hit.updated(with: current, query: query)
+    }
+  }
+}
+
+private extension ChatHit {
+  func updated(with current: ChatMessage?, query: String) -> ChatHit? {
+    guard let current, current.change > message.change else { return self }
+    guard !current.deleted, ChatFind.hasAll(query, current.text) else { return nil }
+    return ChatHit(conversation: conversation, message: current, under: under)
+  }
+}
+
 private extension ChatConversation {
   /// The older page this iPhone asked for, or news. A page says nothing about what was heard, since it can hold changes whose news
   /// never came or is still on its way. News of a message older than the first held is left out, since the ones between aren't held;
   /// its page comes as it stands then.
   mutating func receive(_ page: ChatPage, catching: Bool) {
     let skipped = page.skipped ?? 0
+    // A restored topic's history precedes the updated parent. Only the new reply can notify.
+    latest = page.messages.reduce(latest) { max($0, $1.number) }
     if let before = page.before {
       let whole = page.messages.count + skipped < ChatLimits.page
       if let thread = page.thread {
@@ -269,7 +321,6 @@ private extension ChatConversation {
     if !catching {
       change = heard
     }
-    latest = page.messages.reduce(latest) { max($0, $1.number) }
     pins = pins.compactMap { pin in
       guard let now = page.messages.first(where: { $0.id == pin.message.id && $0.change >= pin.message.change }) else { return pin }
       return now.deleted ? nil : ChatPins.Pin(message: now, by: pin.by, at: pin.at)

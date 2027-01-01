@@ -192,14 +192,29 @@ extension ChatState {
   /// Why a message is kept from you, by the same rules as the Mac's `hiddenBy`; nil for one you see as it is.
   func kept(_ message: ChatMessage, in conversation: ChatConversation?) -> ChatKept? {
     let from = message.from.id
-    guard let people, !message.deleted, message.event == nil, from != conversation?.me?.id else { return nil }
-    if let reported = people.reported?.first(where: { $0.message == message.id }) {
+    guard !message.deleted, message.event == nil, from != conversation?.me?.id else { return nil }
+    return kept(message.id, from: from, checkBlock: conversation == nil || conversation?.topic != nil, offensive: message.offensive)
+  }
+
+  /// A gallery may still hold a blocked sender's files or have no copy of the original message.
+  func kept(_ shared: ChatSharedFile) -> ChatKept? {
+    guard conversations[shared.conversation]?.me?.id != shared.from.id else { return nil }
+    return kept(shared.message, from: shared.from.id, checkBlock: true, offensive: message(shared.message, in: shared.conversation)?.offensive)
+  }
+
+  private func kept(_ id: UUID, from: Int64, checkBlock: Bool, offensive: Bool?) -> ChatKept? {
+    guard let people else { return nil }
+    if let reported = people.reported?.first(where: { $0.message == id }) {
       return .reported(reported.standing)
     }
-    if conversation?.topic != nil, people.blocked.contains(where: { $0.github.id == from }) {
+    if checkBlock, people.blocked.contains(where: { $0.github.id == from }) {
       return .blocked
     }
-    return covers(message.offensive, from: from) ? .offensive : nil
+    return covers(offensive, from: from) ? .offensive : nil
+  }
+
+  func kept(_ request: ChatRequest) -> ChatKept? {
+    covers(request.offensive, from: request.person.github.id) ? .offensive : nil
   }
 
   /// Whether words that may be offensive are covered, coming from this person.

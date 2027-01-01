@@ -15,7 +15,7 @@ import Foundation
 
 /// A pull request or an issue on GitHub.com. GitHub answers /issues/{number} for a pull request too, so which one it is shows once
 /// it's read.
-struct ChatItem: Hashable {
+struct ChatItem: Hashable, Codable {
   /// As typed; GitHub takes any case.
   let repository: String
   let number: Int

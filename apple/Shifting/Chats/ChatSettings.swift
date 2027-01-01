@@ -36,7 +36,7 @@ struct ChatSettingsPage: View {
         {
           GroupedRow(title: chats.host ?? String(localized: "No server"), value: reach(state.link))
         }
-        if let people = state.people {
+        if let people = state.settings {
           Group {
             if let room = people.room {
               GroupedSection {
@@ -48,6 +48,13 @@ struct ChatSettingsPage: View {
             }
             privacy(people)
             notifications(people)
+            if let pending = state.pendingSettings {
+              if pending.unconfirmed {
+                Button("Changes unconfirmed. Try again") { chats.changeSettings() }.buttonStyle(SlateButtonStyle(kind: .outline))
+              } else {
+                Text("Saving changes…").slateCaption()
+              }
+            }
           }
           .disabled(off)
           GroupedSection(header: String(localized: "Rules")) {
@@ -127,9 +134,7 @@ struct ChatSettingsPage: View {
   }
 
   private func change(_ change: (inout ChatPeople) -> Void) {
-    guard var people = chats.state.people else { return }
-    change(&people)
-    chats.act(.settings(people.privacy, people.notifications))
+    chats.changeSettings(change)
   }
 }
 

@@ -268,8 +268,12 @@ class ChatGroups
     {
         Optional<ChatConversationEntity> topic = conversations.findById(message.getConversationId()).filter(conversation -> conversation.getGroupId().isPresent());
         topic.ifPresent(in -> {
+            boolean counted = message.getWork().isEmpty();
             apply.run();
-            changed(in, message, out);
+            List<ChatMemberEntity> seats = changed(in, message, out);
+            if (counted && message.isDeleted()) {
+                tellViews(in, seats.stream().filter(seat -> seat.getRead() < message.getNumber()).toList(), out);
+            }
         });
         return topic.isPresent();
     }
@@ -317,6 +321,7 @@ class ChatGroups
                 messages.takeBack(id, accountId, change);
                 List<ChatMemberEntity> seats = members.findByConversationId(id);
                 out.tells.addAll(talk.news(id, change, seats.stream().filter(ChatMemberEntity::isListed).map(ChatMemberEntity::getAccountId).toList()));
+                tellViews(conversation, seats, out);
                 tellPins(conversation, seats, out);
             }
         }
@@ -538,6 +543,10 @@ class ChatGroups
         reached.forEach(id -> reaches.save(new ChatReachEntity(kept.getId(), id)));
 
         tellViews(topic, seats, out);
+        if (first.isPresent() && !back.isEmpty()) {
+            // A hidden topic lost its history. Its thread's first message alone would leave a hole between it and the newest messages.
+            out.tells.addAll(talk.topicBefore(topic.getId(), kept.getNumber(), back.stream().map(ChatMemberEntity::getAccountId).toList()));
+        }
         tell(topic, seats, Stream.concat(first.stream(), Stream.of(kept)).toList(), out);
         tellPins(topic, back, out);
         alert(accountId, send, kept, topic, logins.keySet(), reached, blockers, out);
@@ -580,12 +589,14 @@ class ChatGroups
     }
 
     /** Everyone hears a message as it stands now, and the one whose thread it's in, whose summary may have changed. */
-    private void changed(ChatConversationEntity topic, ChatMessageEntity message, Out out)
+    private List<ChatMemberEntity> changed(ChatConversationEntity topic, ChatMessageEntity message, Out out)
     {
         message.changed(topic.nextChange());
         Optional<ChatMessageEntity> first = message.isDeleted() ? message.getThread().flatMap(messages::findById) : Optional.empty();
         first.ifPresent(under -> under.changed(topic.nextChange()));
-        tell(topic, members.findByConversationId(topic.getId()), Stream.concat(first.stream(), Stream.of(message)).toList(), out);
+        List<ChatMemberEntity> seats = members.findByConversationId(topic.getId());
+        tell(topic, seats, Stream.concat(first.stream(), Stream.of(message)).toList(), out);
+        return seats;
     }
 
     private void tell(ChatConversationEntity topic, Collection<ChatMemberEntity> seats, List<ChatMessageEntity> changed, Out out)

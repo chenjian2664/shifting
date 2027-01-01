@@ -151,6 +151,13 @@ final class SignInRenewals {
 final class HostingAccounts {
   private(set) var accounts: [HostingAccount] = []
   private(set) var jiraAccounts: [JiraAccount] = []
+  /// Drop data read under the previous GitHub.com sign-in, even when a new token has the same login.
+  @ObservationIgnored var onGitHubChange: (() -> Void)?
+
+  var github: HostingAccount? {
+    accounts.first { $0.provider == .github && $0.serverHost == "github.com" }
+  }
+
   @ObservationIgnored private let defaults: UserDefaults
   @ObservationIgnored private let tokens: any HostingTokenStore
   @ObservationIgnored private let session: URLSession
@@ -221,16 +228,24 @@ final class HostingAccounts {
     let account = HostingAccount(provider: provider, serverHost: host, login: login, macID: macID)
     guard tokens.save(secret, for: account.id) else { throw HostingAccountError.storageUnavailable }
     remembered[account.id] = secret
+    let before = github
     accounts.removeAll { $0.id == account.id }
     accounts.append(account)
+    if before != github || account.id == github?.id {
+      onGitHubChange?()
+    }
     save()
     return account
   }
 
   func remove(_ account: HostingAccount) {
+    let before = github
     tokens.delete(account.id)
     remembered[account.id] = nil
     accounts.removeAll { $0.id == account.id }
+    if before != github {
+      onGitHubChange?()
+    }
     save()
   }
 

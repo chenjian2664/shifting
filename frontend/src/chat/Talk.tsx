@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowDown, Check, Copy, Download, Ellipsis, Flag, ImagePlus, MessagesSquare, Pencil, Pin, PinOff, Reply, SmilePlus, Trash2, UserMinus, UserPlus, X } from 'lucide-react';
 import { CHAT_PAGE, MOST_PINS, MOST_TEXT, NEWEST, type ChatConversation, type ChatFile, type ChatMessage, type ChatOutgoing, type ChatPin, type ChatSharedFile, type RemoteGitHubUser } from '@shifting/remote/contracts';
@@ -30,9 +30,9 @@ import UserAvatar from '../UserAvatar';
 import { fileSize } from '../WebDownloads';
 import { RowMenu, useMenuUnder, type OpenRowMenu, type RowMenuItem } from '../WorkRowMenu';
 import { AskedDialog, type Asked } from './AskedDialog';
-import { useChat, useChatAct } from './chatStore';
+import { chatSession, useChat, useChatAct } from './chatStore';
 import { copyPicture, FileIcon, FileName, MessageFiles, sharedFile, SmallPicture, useCovered } from './Files';
-import { GitHubReplyLine } from './githubReplies';
+import { GitHubReplyLine, sendWithReview, type Review } from './githubReplies';
 import { arrived, jumpToMessage, useJump } from './jump';
 import LinkCards from './LinkCards';
 import { mentions } from './links';
@@ -57,7 +57,29 @@ import { addFiles, addToMemo, leaveOut, pastedFiles, takeFiles, useAdding, useWa
 
 /** Words not sent yet, by who or what they're for, and those of an edit not saved yet, kept on this Mac. */
 const drafts = keptMap('shifting.chat-drafts', 50, (value): value is string => typeof value === 'string');
-const editKey = (id: string): string => `edit ${id}`;
+
+/** Keep early typing in the box until the account is known. A failed send can restore its draft after the user navigates away. */
+function useDraft(key: string | null) {
+  const [early, setEarly] = useState('');
+  const saved = useSyncExternalStore(drafts.subscribe, () => key === null ? '' : drafts.get(key) ?? '', () => '');
+  useLayoutEffect(() => {
+    if (key !== null && early !== '') {
+      drafts.set(key, comeBack(saved, early));
+      setEarly('');
+    }
+  }, [key, early, saved]);
+  const keep = (text: string) => {
+    if (key === null) setEarly(text);
+    else if (text === '') drafts.delete(key);
+    else drafts.set(key, text);
+  };
+  const restore = (text: string) => {
+    if (key === null) setEarly(now => comeBack(text, now));
+    else keep(comeBack(text, drafts.get(key) ?? ''));
+  };
+  return { draft: early || saved, keep, restore };
+}
+
 /** This near the newest message counts as reading it. */
 const NEAR = 80;
 /** What was approved or merged is kept up to date for this many of the pull requests last brought up; their cards on screen see to the others. */
@@ -70,7 +92,7 @@ const IN_CHAT = { earlier: 'Loading earlier messages…', latest: 'Latest messag
 const IN_MEMO: typeof IN_CHAT = { earlier: 'Loading earlier notes…', latest: 'Latest notes', drop: 'Drop to add to your memo', goes: 'Goes with your note', send: 'Add to your memo', edit: 'Edit note' };
 
 /** What people wrote and the box for the next words: in a direct chat, a group's topic, your memo, or, given `under`, the thread of that message. */
-export function Talk({ name, conversation, githubID, topicID, early = false, under, empty, instead, people, admin = false, deleting, openThread, onThread, onSent, end, placeholder = `Message ${name}` }: {
+export function Talk({ name, conversation, githubID, topicID, early = false, under, empty, instead, people, admin = false, deleting, openThread, onThread, review, end, placeholder = `Message ${name}` }: {
   /** Who or what it's with, as the log and the box say it. */
   name: string;
   conversation: ChatConversation | undefined;
@@ -93,8 +115,8 @@ export function Talk({ name, conversation, githubID, topicID, early = false, und
   /** The message whose thread is open beside it. */
   openThread?: string;
   onThread?: (message: string) => void;
-  /** After the words went, to do more with them. */
-  onSent?: (id: string, text: string) => void;
+  /** The review thread explicitly selected for a copy of these words. */
+  review?: Review;
   /** Under the box: what else can be done with the words. */
   end?: ReactNode;
   placeholder?: string;
@@ -104,7 +126,10 @@ export function Talk({ name, conversation, githubID, topicID, early = false, und
   const own = conversation?.memo === true;
   const say = own ? IN_MEMO : IN_CHAT;
   const kept = under?.id ?? topicID ?? (githubID === undefined ? conversation?.id ?? '' : String(githubID));
-  const [draft, setDraft] = useState(() => drafts.get(kept) ?? '');
+  const session = useChat(chatSession);
+  const key = state.membership === undefined ? null : `${state.membership} ${kept}`;
+  const editKey = (id: string) => `${state.membership} edit ${id}`;
+  const { draft, keep, restore } = useDraft(key);
   const [replyTo, setReplyTo] = useState<LogRow['message'] | null>(null);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   /** The message whose new words are on their way. */
@@ -141,7 +166,9 @@ export function Talk({ name, conversation, githubID, topicID, early = false, und
   const thread = under === undefined ? undefined : conversation?.threads[under.id];
   const past = back && under === undefined ? conversation?.past ?? null : null;
   const held = under === undefined ? past ?? conversation : thread;
-  const loading = (under === undefined ? conversation : thread)?.loading === true;
+  const current = under === undefined ? conversation : thread;
+  const loading = current?.loading === true;
+  const failedBefore = current?.failedBefore;
   const me = conversation?.members[0];
   const unread = under === undefined ? conversation?.unread ?? 0 : 0;
   // A topic is read to its last message, in a thread or not: the message it's under says when a thread has a new reply.
@@ -177,10 +204,10 @@ export function Talk({ name, conversation, githubID, topicID, early = false, und
   const start = useRef<HTMLDivElement>(null);
   const finish = useRef<HTMLDivElement>(null);
   const first = held?.messages[0]?.number;
-  const older = ready && held !== undefined && !held.whole && !loading && first !== undefined && first > 1 ? first : null;
+  const older = ready && failedBefore === undefined && held !== undefined && !held.whole && !loading && first !== undefined && first > 1 ? first : null;
   // How long chat is kept is said above the first message there is.
   const days = own || under !== undefined || undrawn > 0 || held?.whole !== true && first !== 1 ? undefined : state.people?.chatDays;
-  const newer = ready && past !== null && !loading ? past.end + CHAT_PAGE : null;
+  const newer = ready && failedBefore === undefined && past !== null && !loading ? past.end + CHAT_PAGE : null;
   const underID = under?.id;
   const load = useCallback((before: number) => {
     if (conversationID !== undefined) void window.bridge.chat({ kind: 'older', conversation: conversationID, thread: underID, before }).catch(() => undefined);
@@ -242,16 +269,11 @@ export function Talk({ name, conversation, githubID, topicID, early = false, und
 
   useEffect(() => caretAtEnd(input), []);
 
-  const keep = (text: string) => {
-    setDraft(text);
-    if (text === '') drafts.delete(kept);
-    else drafts.set(kept, text);
-  };
   const typed = editing?.text ?? draft;
   const type = (text: string) => {
     if (editing === null) { keep(text); return; }
     setEditing({ ...editing, text });
-    drafts.set(editKey(editing.id), text);
+    if (state.membership !== undefined) drafts.set(editKey(editing.id), text);
   };
   const leaveEdit = () => {
     // Words on their way stay kept until they're saved.
@@ -316,11 +338,19 @@ export function Talk({ name, conversation, githubID, topicID, early = false, und
     }
     const id = crypto.randomUUID();
     const taken = room === undefined ? null : takeFiles(kept);
-    const send = () => act({ kind: 'send', id, ...(conversation === undefined ? { githubID } : { conversation: conversation.id }), text,
-      ...(taken === null || taken.files.length === 0 ? {} : { files: taken.files }), ...(replyTo === null ? {} : { replyTo: replyTo.id }), ...(under === undefined ? {} : { thread: under.id }) });
+    const send = async () => {
+      if (session !== chatSession()) return false;
+      const action = { kind: 'send' as const, id, ...(conversation === undefined ? { githubID } : { conversation: conversation.id }), text,
+        ...(taken === null || taken.files.length === 0 ? {} : { files: taken.files }), ...(replyTo === null ? {} : { replyTo: replyTo.id }), ...(under === undefined ? {} : { thread: under.id }) };
+      return review !== undefined && text !== '' ? sendWithReview(action, review, act) : act(action);
+    };
     // What didn't leave comes back, above what you wrote meanwhile. At once: a letter typed before it is drawn would take its place.
-    const back = () => { flushSync(() => keep(comeBack(text, drafts.get(kept) ?? ''))); taken?.back(); };
-    void (taken === null || taken.files.length === 0 ? send() : taken.given().then(send)).then(went => { if (!went) back(); else if (text !== '') onSent?.(id, text); }, (failure: unknown) => { failed(failure); back(); });
+    const back = () => {
+      if (session !== chatSession()) return;
+      flushSync(() => restore(text));
+      taken?.back();
+    };
+    void (taken === null || taken.files.length === 0 ? send() : taken.given().then(send)).then(went => { if (!went) back(); }, (failure: unknown) => { failed(failure); back(); });
     keep('');
     setReplyTo(null);
     setTroubles([]);
@@ -396,7 +426,8 @@ export function Talk({ name, conversation, githubID, topicID, early = false, und
       <MessageList aria-label={under === undefined ? own ? 'Your notes' : `Messages ${conversation?.topic === undefined ? 'with' : 'in'} ${name}` : 'Replies in the thread'}>
         {under !== undefined && <>{row(root)}{under.replies !== undefined && <MessageDivider>{plural(under.replies.count, 'reply', 'replies')}</MessageDivider>}</>}
         <div ref={start} className="chat-log__start" role={loading ? 'status' : undefined}>
-          {loading ? under === undefined ? say.earlier : <Loading className="p-0">Loading replies…</Loading> : rows.length === (under === undefined ? 0 : 1) && (under === undefined || thread !== undefined) && locked === 0 ? empty
+          {failedBefore !== undefined ? <Button type="button" variant="ghost" size="sm" disabled={!ready} onClick={() => load(failedBefore)}>Couldn’t load {under ? 'replies' : 'messages'}. Try again</Button>
+            : loading ? under === undefined ? say.earlier : <Loading className="p-0">Loading replies…</Loading> : rows.length === (under === undefined ? 0 : 1) && (under === undefined || thread !== undefined) && locked === 0 ? empty
             : days !== undefined ? `Messages are deleted after ${keptFor(days)}, unless they’re pinned.` : null}</div>
         {locked > 0 && <LockedNotes count={locked} />}
         {under === undefined ? rows.map(row) : replies.map((each, index) => row(index === 0 ? { ...each, continued: false } : each))}
@@ -565,7 +596,7 @@ function MessageRowView({ row, you, readers, share, conversation, between, now, 
       {read && <span className="chat-read"><Check size={12} aria-hidden="true" />Read</span>}
       {discarded && <Discarded id={message.id} />}
     </Message>
-    {sent !== null && <GitHubReplyLine message={sent} you={you.id} />}
+    {(message.thread !== undefined || outgoing?.thread !== undefined || message.posted !== undefined) && <GitHubReplyLine message={message} you={you.id} />}
   </>;
 }
 

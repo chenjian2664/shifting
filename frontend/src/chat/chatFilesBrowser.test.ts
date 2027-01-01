@@ -42,6 +42,7 @@ it('shows pictures and files in a chat, adds and sends them, covers a strangerâ€
       await step('drag');
       await capture('files-drop');
       await step('drop');
+      await step('hiddenFiles');
       await step('others');
       await capture('files-covered');
       await step('uncover');

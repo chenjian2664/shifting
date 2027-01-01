@@ -119,7 +119,8 @@ private struct ChatPictureTile: View {
   let show: () -> Void
 
   var body: some View {
-    let covered = chats.coversPictures(of: shared.from.id)
+    let hidden = chats.state.kept(shared)
+    let covered = hidden != nil || chats.coversPictures(of: shared.from.id)
     Button(action: show) {
       Color.clear.aspectRatio(1, contentMode: .fit).overlay {
         if covered {
@@ -130,7 +131,7 @@ private struct ChatPictureTile: View {
       }
       .contentShape(Rectangle())
     }
-    .buttonStyle(.plain).accessibilityLabel(covered ? String(localized: "A picture from someone who isn’t your friend") : shared.file.name)
+    .buttonStyle(.plain).accessibilityLabel(hidden?.words ?? (covered ? String(localized: "A picture from someone who isn’t your friend") : shared.file.name))
   }
 }
 
@@ -140,11 +141,16 @@ private struct ChatFileRow: View {
   /// In your memo, which says when you added it.
   let own: Bool
   let show: () -> Void
+  @State private var shown: ChatKept?
 
   var body: some View {
-    ChatFileLine(file: shared.file, from: own ? ChatTime.day(Date(milliseconds: shared.sentAt)) : shared.from.id == chats.me?.id ? String(localized: "You") : shared.from.login)
-      .padding(.horizontal, 16).frame(minHeight: 56).contentShape(Rectangle()).onTapGesture(perform: show)
-      .accessibilityElement(children: .contain).accessibilityAction(named: "Open", show)
+    if let hidden = chats.state.kept(shared), shown != hidden {
+      ChatKeptText(why: hidden.words) { shown = hidden }.padding(.horizontal, 16).frame(minHeight: 56)
+    } else {
+      ChatFileLine(file: shared.file, from: own ? ChatTime.day(Date(milliseconds: shared.sentAt)) : shared.from.id == chats.me?.id ? String(localized: "You") : shared.from.login)
+        .padding(.horizontal, 16).frame(minHeight: 56).contentShape(Rectangle()).onTapGesture(perform: show)
+        .accessibilityElement(children: .contain).accessibilityAction(named: "Open", show)
+    }
   }
 }
 

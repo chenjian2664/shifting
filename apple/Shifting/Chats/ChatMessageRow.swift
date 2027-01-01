@@ -293,8 +293,8 @@ struct ChatMessageRow: View {
       }
       .slateCaption()
     }
-    if let message = row.message, !message.deleted {
-      ChatPostedLine(message: message, you: you.id)
+    if row.message?.deleted != true {
+      ChatPostedLine(row: row, you: you.id)
     }
   }
 }
@@ -355,26 +355,37 @@ struct ChatKeptText: View {
 private struct ChatPostedLine: View {
   @Environment(Chats.self) private var chats
   @Environment(\.openURL) private var openURL
-  let message: ChatMessage
+  let row: ChatRow
   let you: Int64
 
   var body: some View {
-    let reply = message.from.id == you ? chats.replies[message.id] : nil
+    let reply = row.from.id == you ? chats.replies[row.id] : nil
     let posted: String? = if case let .posted(url)? = reply {
-      message.posted ?? url
+      row.message?.posted ?? url
     } else {
-      message.posted
+      row.message?.posted
     }
     if let posted, let url = URL(string: posted), let link = ChatLink.links(in: posted).first, case let .comment(item, _) = link.kind {
       Button { openURL(url) } label: {
-        line("git-pull-request", message.from.id == you ? String(localized: "You also posted this to the review thread on #\(String(item.number))")
-          : String(localized: "\(message.from.login) also posted this to the review thread on #\(String(item.number))"))
+        line("git-pull-request", row.from.id == you ? String(localized: "You also posted this to the review thread on #\(String(item.number))")
+          : String(localized: "\(row.from.login) also posted this to the review thread on #\(String(item.number))"))
       }
       .buttonStyle(.plain)
     } else if case .posting? = reply {
       line("clock", String(localized: "Posting on GitHub…"))
     } else if case let .failed(reason)? = reply {
       line("circle-alert", String(localized: "Not posted on GitHub: \(reason)"), color: Slate.destructive)
+    } else if case let .interrupted(review)? = reply {
+      VStack(alignment: .trailing, spacing: 4) {
+        line("circle-alert", String(localized: "GitHub reply interrupted for \(review.login). Check the thread before replying again."), color: Slate.destructive)
+        HStack(spacing: 16) {
+          if let pull = review.item.pullURL, let url = URL(string: "#discussion_r\(review.comment)", relativeTo: pull) {
+            Button("Review \(review.item.repository)#\(String(review.item.number))") { openURL(url.absoluteURL) }
+          }
+          Button("Dismiss") { chats.dismissInterruptedReply(row.id) }
+        }
+        .buttonStyle(.plain).slateText(.caption).foregroundStyle(Slate.chatAccent)
+      }
     }
   }
 

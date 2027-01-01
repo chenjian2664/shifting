@@ -41,6 +41,31 @@ const started = apply(NO_CHAT, { kind: 'link', link: 'connected' }, { kind: 'run
 
 const folder = path.resolve(__dirname, '../../../../remote/protocol/examples/chat');
 
+it('refreshes edited hits and drops deleted hits from both searches, even outside the open page', () => {
+  const search = { kind: 'searched', query: 'MESSAGE 1', page: 0, more: false, hits: [1, 10, 11].map(number => ({ conversation: TALK, message: message(number) })) } as const;
+  const open = apply(started, search, { ...search, in: TALK });
+  const edited = message(1, 61, { text: '1 edited message' });
+  const changed = apply(open, page([edited, message(10, 62, { text: 'different' }), message(11, 63, { text: '', deleted: true })]));
+  const after = apply(changed, page([message(1)]));
+  for (const result of [after.searched.everywhere, after.searched.within]) {
+    expect(result?.hits).toEqual([{ conversation: TALK, message: edited }]);
+  }
+  const late = apply(after, { ...search, hits: [{ conversation: TALK, message: message(11) }] });
+  expect(late.searched.everywhere?.hits).toEqual([]);
+  const gap = apply(after, page([message(62)], true));
+  expect(gap.searched.within?.hits).toEqual([]);
+});
+
+it('drops hidden replies from both searches even if the topic returns without that thread', () => {
+  const hit = { conversation: TALK, message: message(61, 61, { thread: id(11) }) };
+  const other = { conversation: id(99), message: message(62) };
+  const search = { kind: 'searched' as const, query: 'message', page: 0, more: false, hits: [hit, other] };
+  const visible = apply(started, search, { ...search, in: TALK, hits: [hit] });
+  const restored = apply(visible, talk({ status: 'hidden' }), talk());
+  expect(restored.searched.within?.hits).toEqual([]);
+  expect(restored.searched.everywhere?.hits).toEqual([other]);
+});
+
 it('reads every example of the protocol, and sends only what the server takes', () => {
   const fromServer = ['found', 'state', 'conversation', 'messages', 'caughtUp', 'group', 'gone', 'linked', 'looked', 'pins', 'searched', 'listedFiles', 'passed'];
   const names = readdirSync(folder).map(name => name.replace('.json', ''));

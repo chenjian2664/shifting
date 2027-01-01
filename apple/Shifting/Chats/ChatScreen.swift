@@ -191,7 +191,7 @@ struct ChatTalk<Header: View, Instead: View>: View {
   /// What deleting a message does to the others.
   let deleting: String
   /// The review comment on GitHub this thread is about, when a reply here can go there too.
-  var review: (item: ChatItem, thread: String, reply: (String) async throws -> String)?
+  var review: Chats.Review?
   @ViewBuilder var header: Header
   /// Stands in the box's place, saying why there's none.
   @ViewBuilder var instead: Instead
@@ -694,7 +694,7 @@ private struct ChatComposer: View {
   let under: ChatMessage?
   let people: [GitHubUser]
   let prompt: String
-  let review: (item: ChatItem, thread: String, reply: (String) async throws -> String)?
+  let review: Chats.Review?
   @Binding var answering: ChatAnswering?
   @State private var draft = ""
   /// Kept aside while a message is edited.
@@ -770,7 +770,7 @@ private struct ChatComposer: View {
     }
     .onAppear { draft = chats.drafts[key] ?? "" }
     // Whoever wrote the message above can make it link another comment meanwhile.
-    .onChange(of: review?.thread) { alsoOnGitHub = false }
+    .onChange(of: review) { alsoOnGitHub = false }
     .onChange(of: draft) { _, now in
       if answering?.edits != true {
         chats.drafts[key] = now.isEmpty ? nil : now
@@ -875,11 +875,7 @@ private struct ChatComposer: View {
     let outgoing = ChatOutgoing(conversation: conversation?.id, person: conversation == nil ? person?.id : nil, text: text, files: files.isEmpty ? [] : chats.takeWaiting(key), replyTo: answering?.row.id,
                                 thread: under?.id)
     troubles = []
-    if alsoOnGitHub, !text.isEmpty, let review {
-      chats.send(outgoing) { await chats.replyOnGitHub(outgoing.id) { try await review.reply(text) } }
-    } else {
-      chats.send(outgoing)
-    }
+    chats.send(outgoing, alsoOnGitHub: alsoOnGitHub && !text.isEmpty ? review : nil)
     draft = ""
     answering = nil
   }

@@ -20,6 +20,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class ChatGitHub {
+  private(set) var session = UUID()
   private var items: [String: HostingItem] = [:]
   private(set) var people: [String: HostingProfile] = [:]
   /// What this iPhone's sign-in can't open.
@@ -35,12 +36,17 @@ final class ChatGitHub {
 
   /// GitHub.com's sign-in on this iPhone, if there is one.
   static func client(_ sync: CompanionSyncService) -> GitHubClient? {
-    sync.hosting.accounts.first { $0.provider == .github && $0.serverHost == "github.com" }.flatMap { sync.hosting.client(for: $0) } as? GitHubClient
+    sync.hosting.github.flatMap { sync.hosting.client(for: $0) } as? GitHubClient
   }
 
-  /// As GitHub said last, else as the lists on this iPhone have it.
+  /// A real list may have been read under a different sign-in. Only sample cards can borrow it.
   func item(_ item: ChatItem, store: AppStore) -> HostingItem? {
-    items[item.key] ?? store.pullRequests.first {
+    guard !isClosed(item) else { return nil }
+    if let facts = items[item.key] {
+      return facts
+    }
+    guard store.isPreview else { return nil }
+    return store.pullRequests.first {
       $0.number == item.number && $0.repository.caseInsensitiveCompare(item.repository) == .orderedSame && store.isOnGitHubCom($0.repository)
     }.map { pull in
       HostingItem(title: pull.title, author: pull.author, state: HostingState(rawValue: pull.state.rawValue.lowercased()) ?? .open, updatedAt: pull.updatedAt, draft: pull.draft,
@@ -79,20 +85,33 @@ final class ChatGitHub {
   func read(_ item: ChatItem, threads: Bool, with client: GitHubClient?) async {
     let key = item.key + (threads ? " threads" : "")
     guard let client, readAt[key].map({ Date.now.timeIntervalSince($0) > Self.fresh(threads: threads) }) ?? true else { return }
-    readAt[key] = .now
+    let signIn = session
+    let started = Date.now
+    func current() -> Bool {
+      session == signIn && readAt[key] == started
+    }
+    readAt[key] = started
     do {
       var read = try await client.item(repository: item.repository, number: item.number, threads: threads)
+      guard current() else { return }
       if !threads {
         read.threads = items[item.key]?.threads ?? []
       }
       items[item.key] = read
       closed.remove(item.key)
       seeChecks(item.key, read)
-    } catch HostingClientError.notFound {
-      // Asked again only once it's old.
+    } catch HostingClientError.notFound, HostingClientError.unauthorized, HostingClientError.invalidResponse {
+      guard current() else { return }
+      // A GraphQL permission error can arrive as an invalid response with HTTP 200.
+      // A concurrent read of the same card with or without its comments can't restore it.
+      readAt[item.key + (threads ? "" : " threads")] = nil
+      items[item.key] = nil
+      failures[item.key] = nil
       closed.insert(item.key)
     } catch {
-      readAt[key] = nil
+      if current() {
+        readAt[key] = nil
+      }
     }
   }
 
@@ -100,7 +119,10 @@ final class ChatGitHub {
   func read(person login: String, with client: GitHubClient?) async -> HostingProfile? {
     let key = login.lowercased()
     if people[key] == nil, let client {
-      people[key] = try? await client.profile(login: login)
+      let signIn = session
+      let profile = try? await client.profile(login: login)
+      guard session == signIn else { return nil }
+      people[key] = profile
     }
     return people[key]
   }
@@ -123,7 +145,9 @@ final class ChatGitHub {
   /// Resolves a review thread for everyone with this iPhone's own GitHub sign-in, or takes that back. Its cards say so once GitHub took it; else this
   /// says why it didn't.
   func resolve(_ thread: String, _ resolved: Bool, on item: ChatItem, with client: GitHubClient) async -> String? {
+    let signIn = session
     func again() async {
+      guard session == signIn else { return }
       readAt[item.key + " threads"] = nil
       await read(item, threads: true, with: client)
     }
@@ -136,6 +160,7 @@ final class ChatGitHub {
       await again()
       return items[item.key]?.threads.first { $0.id == thread }?.resolved == resolved ? nil : String(localized: "GitHub didn’t answer.")
     }
+    guard session == signIn else { return nil }
     if let at = items[item.key]?.threads.firstIndex(where: { $0.id == thread }) {
       items[item.key]?.threads[at].resolved = resolved
     }
@@ -162,12 +187,20 @@ final class ChatGitHub {
     }
   }
 
-  func show(sample: [String: HostingItem], people: [String: HostingProfile]) {
-    items = sample
-    self.people = people
+  /// Forget previews and the reads still in flight under the previous sign-in.
+  func reset() {
+    session = UUID()
+    items = [:]
+    people = [:]
     readAt = [:]
     closed = []
     failures = [:]
+  }
+
+  func show(sample: [String: HostingItem], people: [String: HostingProfile]) {
+    reset()
+    items = sample
+    self.people = people
     for (key, item) in sample {
       seeChecks(key, item)
     }
@@ -260,7 +293,7 @@ private struct ChatCard: View {
       case .page: EmptyView()
       }
     }
-    .task(id: link.id) {
+    .task(id: link.id + chats.github.session.uuidString) {
       guard !store.isPreview else { return }
       switch link.kind {
       case let .item(item): await chats.github.read(item, threads: false, with: ChatGitHub.client(sync))
@@ -450,10 +483,12 @@ private extension ChatCard {
     }
     resolving = true
     unchanged = nil
-    Task {
+    Task { [signIn = chats.github.session] in
+      defer { resolving = false }
+      guard chats.github.session == signIn else { return }
       let why = await chats.github.resolve(id, resolved, on: item, with: client)
+      guard chats.github.session == signIn else { return }
       unchanged = why.map { resolved ? String(localized: "Not resolved. \($0)") : String(localized: "Still resolved. \($0)") }
-      resolving = false
     }
   }
 }

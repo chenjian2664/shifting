@@ -23,14 +23,20 @@ struct ChatReportSheet: View {
   @State private var reason: ChatReason?
   @State private var typed = ""
   @State private var blocks = true
+  @State private var shown: UUID?
 
   var body: some View {
     let people = chats.state.people
-    let asked = people?.incoming.first { $0.person.github.id == person.id }?.note
+    let request = people?.incoming.first { $0.person.github.id == person.id }
+    let asked = request?.note
     let blocked = people?.blocked.contains { $0.github.id == person.id } == true
     let note = ChatText.cleaned(typed)
     SheetTitle(text: message == nil ? String(localized: "Report \(person.login)") : String(localized: "Report this message"))
-    if let words = message?.words ?? asked.map(ChatText.words) {
+    if let message, shown != message.id, let hidden = chats.state.kept(message, in: nil) {
+      ChatKeptText(why: hidden.words) { shown = message.id }.chatNote()
+    } else if message == nil, let request, shown != request.id, let hidden = chats.state.kept(request) {
+      ChatKeptText(why: hidden.words) { shown = request.id }.chatNote()
+    } else if let words = message?.words ?? asked.map(ChatText.words) {
       VStack(alignment: .leading, spacing: 0) {
         Text(person.login).slateText(.ui).foregroundStyle(Slate.foreground)
         Text(words).slateText(.muted).foregroundStyle(Slate.foreground).lineLimit(6)

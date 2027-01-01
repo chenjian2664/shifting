@@ -219,7 +219,8 @@ private struct ChatHits<Row: View>: View {
       }
     }
     .task(id: Ask(query: query, connected: connected)) {
-      guard own ? !query.isEmpty : connected && found.waiting else { return }
+      // Reopening a search must also pick up changes outside the messages held here.
+      guard !query.isEmpty, own || connected else { return }
       // Once the typing stops for a moment.
       try? await Task.sleep(for: .milliseconds(200))
       if !Task.isCancelled {

@@ -261,8 +261,10 @@ export type ChatLink = 'unknown' | 'off' | 'connecting' | 'connected' | 'unsuppo
 /** What happens to a chat: a frame, or this Mac's own part. A `run` starts with each connection, after which the server says what was missed. */
 export type ChatEvent = Exclude<ChatFrame, { kind: 'passed' }>
   | { kind: 'link'; link: ChatLink }
+  | { kind: 'membership'; id: string }
   | { kind: 'run' }
   | { kind: 'loading'; conversation: string; thread?: string }
+  | { kind: 'loadFailed'; conversation: string; thread?: string; before: number }
   | { kind: 'sending'; message: Omit<ChatOutgoing, 'unsent'> }
   | { kind: 'uploaded'; id: string; file: string; there: number }
   /** A message left with nothing goes with its last file. */
@@ -277,6 +279,7 @@ export type ChatConversation = ConversationFrame & {
   /** The conversation starts with the first message held. */
   whole: boolean;
   loading: boolean;
+  failedBefore?: number;
   /** Messages around one jumped to, further back than `messages` goes. */
   past: ChatPast | null;
   pins: ChatPin[];
@@ -293,12 +296,14 @@ export type ChatConversation = ConversationFrame & {
   /** Your memo, which has no one else in it. */
   memo?: true;
 };
-export type ChatThread = Pick<ChatConversation, 'messages' | 'whole' | 'loading'>;
+export type ChatThread = Pick<ChatConversation, 'messages' | 'whole' | 'loading' | 'failedBefore'>;
 /** Every message from its first one up to number `end`, which isn't in it. */
 export type ChatPast = Pick<ChatConversation, 'messages' | 'whole'> & { end: number };
 export type ChatGroup = GroupFrame & { listed: boolean };
 export type ChatState = {
   link: ChatLink;
+  /** Opaque device enrollment for local data. Never supplied by a chat frame. */
+  membership?: string;
   /** Until the first run's frames are all in. */
   catching: boolean;
   /** Null until the server says; it never does to someone without a GitHub username on their account. */
@@ -398,10 +403,12 @@ export function applied(state: ChatState, event: ChatEvent, own: WeakSet<object>
   switch (event.kind) {
     case 'link':
       return event.link === 'off' ? { ...NO_CHAT, link: 'off' } : { ...state, link: event.link };
+    case 'membership':
+      return { ...state, membership: event.id };
     case 'run':
       return { ...state, catching: true, groups: each(state.groups, group => ({ ...group, listed: false })), conversations: each(state.conversations, held =>
         // A thread whose page the last connection didn't bring is asked for again.
-        ({ ...held, listed: false, loading: false, threads: Object.fromEntries(Object.entries(held.threads).filter(([, thread]) => !thread.loading)) })) };
+        ({ ...held, listed: false, loading: false, failedBefore: undefined, threads: Object.fromEntries(Object.entries(held.threads).filter(([, thread]) => !thread.loading && thread.failedBefore === undefined)) })) };
     case 'state': {
       const { kind: _kind, ...people } = event;
       const { memo } = people;
@@ -418,15 +425,18 @@ export function applied(state: ChatState, event: ChatEvent, own: WeakSet<object>
       if (stands.status === 'hidden') {
         const conversations = owned(state.conversations, own);
         delete conversations[stands.id];
+        // No edits or deletions arrive while hidden, including for hits in unloaded threads.
+        const searched = updateSearch(state.searched, { conversation: stands.id, gap: true, messages: [] });
         // Without members it's over: who left the server isn't to be found there any more either.
-        return { ...state, conversations, found: stands.members.length === 0 ? null : state.found };
+        return { ...state, conversations, searched, found: stands.members.length === 0 ? null : state.found };
       }
       return put(state, { ...(state.conversations[stands.id] ?? EMPTY), ...stands, listed: true }, own);
     }
     case 'messages': {
       const held = state.conversations[event.conversation];
       const outbox = state.outbox.filter(waiting => !event.messages.some(message => message.id === waiting.id));
-      const next = outbox.length === state.outbox.length ? state : { ...state, outbox };
+      const searched = updateSearch(state.searched, event);
+      const next = outbox.length === state.outbox.length && searched === state.searched ? state : { ...state, outbox, searched };
       return held === undefined ? next : put(next, received(held, event, state.catching), own);
     }
     case 'pins': {
@@ -435,6 +445,15 @@ export function applied(state: ChatState, event: ChatEvent, own: WeakSet<object>
     }
     case 'searched': {
       const { kind: _kind, ...page } = event;
+      // A search started before an edit can still arrive after it.
+      page.hits = page.hits.flatMap(hit => {
+        const held = state.conversations[hit.conversation];
+        const { id, thread } = hit.message;
+        const current = thread === undefined
+          ? held?.messages.find(message => message.id === id) ?? held?.past?.messages.find(message => message.id === id)
+          : held?.threads[thread]?.messages.find(message => message.id === id);
+        return updatedHit(hit, current, page.query);
+      });
       const where = page.in === undefined ? 'everywhere' : 'within';
       const held = state.searched[where];
       if (page.page === 0) return { ...state, searched: { ...state.searched, [where]: page } };
@@ -479,11 +498,14 @@ export function applied(state: ChatState, event: ChatEvent, own: WeakSet<object>
       return { ...state, linked: { group: event.group, code: event.code } };
     case 'looked':
       return { ...state, looked: { code: event.code, invite: event.invite } };
-    case 'loading': {
+    case 'loading':
+    case 'loadFailed': {
       const held = state.conversations[event.conversation];
       if (held === undefined) return state;
-      if (event.thread === undefined) return put(state, { ...held, loading: true }, own);
-      return put(state, { ...held, threads: { ...held.threads, [event.thread]: { ...(held.threads[event.thread] ?? { messages: [], whole: false }), loading: true } } }, own);
+      const progress = { loading: event.kind === 'loading', failedBefore: event.kind === 'loadFailed' ? event.before : undefined };
+      if (event.thread === undefined) return put(state, { ...held, ...progress }, own);
+      const thread = held.threads[event.thread] ?? { messages: [], whole: false };
+      return put(state, { ...held, threads: { ...held.threads, [event.thread]: { ...thread, ...progress } } }, own);
     }
     case 'sending':
       return { ...state, outbox: [...state.outbox.filter(waiting => waiting.id !== event.message.id), { ...event.message, unsent: false }] };
@@ -502,6 +524,29 @@ export function applied(state: ChatState, event: ChatEvent, own: WeakSet<object>
     case 'memoDevices':
       return { ...state, memoDevices: event.devices };
   }
+}
+
+function updatedHit(hit: ChatHit, message: ChatMessage | undefined, query: string): ChatHit[] {
+  if (message === undefined || message.change <= hit.message.change) return [hit];
+  const text = message.text.toLowerCase();
+  return message.deleted || !query.toLowerCase().split(/\s+/).every(word => text.includes(word)) ? [] : [{ ...hit, message }];
+}
+
+/** Search hits have their own copies, including replies whose thread has never been opened. */
+function updateSearch(searched: ChatState['searched'], { conversation, messages, gap }: Pick<Extract<ChatFrame, { kind: 'messages' }>, 'conversation' | 'messages' | 'gap'>): ChatState['searched'] {
+  if (searched.everywhere === null && searched.within === null) return searched;
+  const changes = new Map(messages.map(message => [message.id, message]));
+  const refresh = (page: ChatSearched | null) => {
+    if (!page?.hits.some(hit => hit.conversation === conversation && (gap || changes.has(hit.message.id)))) return page;
+    const hits = page.hits.flatMap(hit => {
+      if (hit.conversation !== conversation) return [hit];
+      const message = changes.get(hit.message.id);
+      return gap && message === undefined ? [] : updatedHit(hit, message, page.query);
+    });
+    return { ...page, hits };
+  };
+  const everywhere = refresh(searched.everywhere), within = refresh(searched.within);
+  return everywhere === searched.everywhere && within === searched.within ? searched : { everywhere, within };
 }
 
 /** A conversation nothing came of yet. */
@@ -543,15 +588,17 @@ function put(state: ChatState, conversation: ChatConversation, own: WeakSet<obje
  * aren't held; its page comes as it stands then.
  */
 function received(held: ChatConversation, { thread, messages: all, gap, before, skipped = 0 }: Extract<ChatFrame, { kind: 'messages' }>, catching: boolean): ChatConversation {
+  // A restored topic's history precedes the updated parent. Only the new reply can notify.
+  const latest = Math.max(held.latest, ...all.map(message => message.number));
   // A page that isn't full is the first one there is.
   const starts = (page: ChatMessage[]) => page.length + skipped < CHAT_PAGE;
   if (before !== undefined) {
-    if (thread === undefined) return paged(held, { messages: all, whole: starts(all), end: before });
+    if (thread === undefined) return paged({ ...held, latest }, { messages: all, whole: starts(all), end: before });
     const asked = held.threads[thread];
-    return asked === undefined ? held : { ...held, threads: { ...held.threads, [thread]: { messages: merged(asked.messages, all), whole: starts(all), loading: false } } };
+    return asked === undefined ? held : { ...held, latest, threads: { ...held.threads, [thread]: { messages: merged(asked.messages, all), whole: starts(all), loading: false } } };
   }
-  const latest = Math.max(held.heard, ...all.map(message => message.change));
-  const heard = { ...held, heard: latest, change: catching ? held.change : latest, latest: Math.max(held.latest, ...all.map(message => message.number)), pins: held.pins.flatMap(pin => {
+  const change = Math.max(held.heard, ...all.map(message => message.change));
+  const heard = { ...held, heard: change, change: catching ? held.change : change, latest, pins: held.pins.flatMap(pin => {
     const now = all.find(message => message.id === pin.message.id && message.change >= pin.message.change);
     return now === undefined ? [pin] : now.deleted ? [] : [{ ...pin, message: now }];
   }), threads: gap ? {} : threaded(held.threads, all) };
@@ -613,6 +660,8 @@ const oneOf = (...values: string[]): Check => value => kept(value, typeof value 
 /** The last moment a Date holds, and more than anything counted here: one that's later would break the page that shows it. */
 const LAST = 8.64e15;
 const whole = (least: number): Check => value => kept(value, Number.isInteger(value) && (value as number) >= least && (value as number) <= LAST);
+// A thread starts at NEWEST, a sequence number beyond the range of a Date.
+const cursor: Check = value => kept(value, Number.isSafeInteger(value) && (value as number) > 0);
 const atMost = (most: number): Check => value => kept(whole(1)(value), (value as number) <= most);
 const flag: Check = value => kept(value, typeof value === 'boolean');
 export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -684,7 +733,7 @@ const ACTIONS: Record<ChatAction['kind'], Record<string, Check>> = {
   search: { query: words(MOST_SEARCH), in: maybe(uuid), page: whole(0) },
   accept: conversation,
   hide: conversation,
-  older: { ...conversation, thread: maybe(uuid), before: whole(1) },
+  older: { ...conversation, thread: maybe(uuid), before: cursor },
   posted: { id: uuid, url: comment },
   newGroup: { id: uuid, name, githubIDs: people },
   newTopic: { id: uuid, ...group, name },
@@ -737,7 +786,7 @@ const FRAMES: Record<ChatFrame['kind'], Record<string, Check>> = {
     room: maybe(fields({ used: whole(0), most: whole(1) })), memo: maybe(fields({ ...conversation, github: user })), chatDays: maybe(whole(1)), work: maybe(flag) },
   conversation: { id: uuid, status: oneOf('open', 'request', 'waiting', 'hidden'), members: list(fields({ github: user, read: maybe(whole(0)) })),
     topic: maybe(fields({ ...group, name, last: whole(0) })), unread: whole(0), mentions: whole(0), muted: flag, pinned: flag },
-  messages: { ...conversation, thread: maybe(uuid), gap: flag, before: maybe(whole(1)), messages: readable(message) },
+  messages: { ...conversation, thread: maybe(uuid), gap: flag, before: maybe(cursor), messages: readable(message) },
   pins: { ...conversation, pins: readable(fields({ message, by: user, at: whole(0) })) },
   searched: { query: words(MOST_SEARCH), in: maybe(uuid), page: whole(0), hits: readable(fields({ ...conversation, message, under: maybe(whole(1)) })), more: flag },
   listedFiles: { which, in: maybe(uuid), page: whole(0), count: whole(0),

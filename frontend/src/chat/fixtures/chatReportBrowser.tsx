@@ -157,6 +157,18 @@ export async function requests(): Promise<void> {
   same(texts('.chat-note'), [PEOPLE.incoming[0].note, 'This may be offensive. Show', SCAM], 'What they say');
   await click(textButton('Show', element('.chat-requests')));
   assert(texts('.chat-note')[1] === 'Something with a slur in it', 'Read anyway');
+  const note = { ...PEOPLE.incoming[0], offensive: true };
+  await people({ incoming: [note] });
+  same(texts('.chat-note')[0], 'This may be offensive. Show', 'A flagged friend request');
+  await click(textButton('Show', element('.chat-request')));
+  same(texts('.chat-note')[0], note.note, 'Read in Requests');
+  await click(button('Add a friend'));
+  changeInput(element<HTMLInputElement>('input', dialog()), note.person.github.login);
+  await until(() => dialog().querySelector('.chat-note') !== null, 'Their request in Add a friend');
+  same(texts('dialog[open] .chat-note'), ['This may be offensive. Show'], 'Still covered in Add a friend');
+  await click(textButton('Show', dialog()));
+  same(texts('dialog[open] .chat-note'), [note.note], 'Read only after Show');
+  await click(button('Close', dialog()));
   await go('#/chats');
   await go('#/chats/requests');
   await click(element('.chat-request__who[aria-pressed="false"]:is(.chat-request:last-child > *)'));
@@ -172,6 +184,7 @@ export async function person(): Promise<void> {
   await click(button('More about leo-brandt'));
   await click(textButton('Report'));
   same([element('h2', dialog()).textContent, texts('dialog[open] .chat-small').join()], ['Report leo-brandt', 'Sent only to server admins, with their request.'], 'A person');
+  same(texts('dialog[open] .chat-note'), ['This may be offensive. Show'], 'The report preview covers it too');
   await click(textButton('Something else', dialog()));
   await click(element<HTMLInputElement>('input[type=checkbox]', dialog()));
   await click(send());

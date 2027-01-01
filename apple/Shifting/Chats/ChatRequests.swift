@@ -20,7 +20,7 @@ struct ChatRequestsPage: View {
   @Environment(Overlays.self) private var overlays
   @Environment(Shell.self) private var shell
   /// Whose words were asked for, and what they were kept back for.
-  @State private var shown: [Int64: ChatKept] = [:]
+  @State private var shown: [UUID: ChatKept] = [:]
 
   var body: some View {
     let incoming = chats.state.people?.incoming ?? []
@@ -33,7 +33,7 @@ struct ChatRequestsPage: View {
       if !incoming.isEmpty {
         section(String(localized: "Friend requests · \(incoming.count)")) {
           ForEach(incoming) { request in
-            card(request.person.github, "\(ChatText.inCommon(request.person.shared)) · \(Feed.age(Date(milliseconds: request.askedAt)))", note: request.note, kept: chats.state.covers(request.offensive, from: request.person.github.id) ? .offensive : nil) {
+            card(request.person.github, "\(ChatText.inCommon(request.person.shared)) · \(Feed.age(Date(milliseconds: request.askedAt)))", note: request.note, kept: chats.state.kept(request), request: request.id) {
               Button("Accept") { chats.act(.answer(request.id, accept: true)) }.buttonStyle(SlateButtonStyle(wide: true))
               Button("Decline") { chats.act(.answer(request.id, accept: false)) }.buttonStyle(SlateButtonStyle(kind: .outline, wide: true))
             }
@@ -76,7 +76,7 @@ struct ChatRequestsPage: View {
   }
 
   /// Who it is, what they said and what to do about it. The whole of a message reads in its chat.
-  private func card(_ person: GitHubUser, _ facts: String, note: String?, kept: ChatKept? = nil, message: ChatMessage? = nil, open: ChatsRoute? = nil, @ViewBuilder actions: () -> some View) -> some View {
+  private func card(_ person: GitHubUser, _ facts: String, note: String?, kept: ChatKept? = nil, request: UUID? = nil, message: ChatMessage? = nil, open: ChatsRoute? = nil, @ViewBuilder actions: () -> some View) -> some View {
     SlateCard {
       VStack(alignment: .leading, spacing: 12) {
         HStack(spacing: 12) {
@@ -93,8 +93,8 @@ struct ChatRequestsPage: View {
           }
           .padding(.trailing, -12)
         }
-        if let kept, shown[person.id] != kept {
-          ChatKeptText(why: kept.words) { shown[person.id] = kept }.chatNote()
+        if let kept, let id = request ?? message?.id, shown[id] != kept {
+          ChatKeptText(why: kept.words) { shown[id] = kept }.chatNote()
         } else if let note {
           let words = Text(note).slateText(.muted).foregroundStyle(Slate.foreground).multilineTextAlignment(.leading).lineLimit(open == nil ? nil : 3).chatNote()
           if let open {
@@ -183,6 +183,7 @@ struct ChatPersonSheet: View {
   @Environment(Shell.self) private var shell
   let person: KnownPerson
   @State private var note = ""
+  @State private var shown: UUID?
 
   var body: some View {
     let login = person.github.login
@@ -222,7 +223,11 @@ struct ChatPersonSheet: View {
       .buttonStyle(SlateButtonStyle(wide: true))
     } else if let theirs = people?.incoming.first(where: { $0.person.github.id == person.id }) {
       line(String(localized: "\(login) asked to be friends."))
-      quote(theirs.note)
+      if let hidden = chats.state.kept(theirs), shown != theirs.id {
+        ChatKeptText(why: hidden.words) { shown = theirs.id }.chatNote()
+      } else {
+        quote(theirs.note)
+      }
       HStack(spacing: 8) {
         Button("Accept") { chats.act(.answer(theirs.id, accept: true)) }.buttonStyle(SlateButtonStyle(wide: true))
         Button("Decline") { chats.act(.answer(theirs.id, accept: false)) }.buttonStyle(SlateButtonStyle(kind: .outline, wide: true))

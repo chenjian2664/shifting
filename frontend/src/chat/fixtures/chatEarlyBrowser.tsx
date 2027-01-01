@@ -72,12 +72,13 @@ async function takesWordsEarly(): Promise<void> {
   assert(element('.chat-pane h2').textContent === 'Chat' && pane().includes('Catching up…'), `A chat opened now has a plain head: ${pane()}`);
   const early = box();
   assert(document.activeElement === early, 'And a box with the caret');
+  assert(box().value === '', 'Legacy drafts without an owner are never restored');
   type('Yes, and the');
   press('Enter');
   assert(did.length === 0 && early.value === 'Yes, and the' && button('Send').disabled, 'What’s written waits there');
   await tell({ kind: 'link', link: 'connecting' });
   assert(pane().includes('Connecting…'), 'It says what it waits for');
-  await tell({ kind: 'link', link: 'connected' }, { kind: 'run' }, people);
+  await tell({ kind: 'membership', id: 'dana' }, { kind: 'link', link: 'connected' }, { kind: 'run' }, people);
   assert(element('.chat-pane h2').textContent === KIM.login && pane().includes('Catching up…') && !pane().includes('No messages'), `Who it is comes first: ${pane()}`);
   assert(box() === early && early.value === 'Yes, and the' && document.activeElement === early && early.selectionStart === early.value.length, 'The box stays, with the words and the caret');
   const search = element<HTMLInputElement>('.chat-list input');
@@ -100,7 +101,7 @@ async function opensAGroupEarly(): Promise<void> {
   assert(element('.chat-pane h2').textContent === 'Group', `A group nothing is known of: ${pane()}`);
   const early = box();
   type('Morning all');
-  await tell({ kind: 'link', link: 'connected' }, { kind: 'run' }, people, talk, words, group, topic, { kind: 'caughtUp' });
+  await tell({ kind: 'membership', id: 'dana' }, { kind: 'link', link: 'connected' }, { kind: 'run' }, people, talk, words, group, topic, { kind: 'caughtUp' });
   assert(element('.chat-pane h2').textContent === 'mirror maintainers' && box() === early && early.value === 'Morning all', `It is there, and so are the words: ${pane()}`);
   await go(`#/chats/${KIM.id}`);
   await go(`#/chats/topic/${GENERAL}`);
@@ -112,6 +113,44 @@ async function opensAGroupEarly(): Promise<void> {
   await tell({ kind: 'run' });
   assert(pane() === 'Pick a chat', `A connection that starts over changes nothing here: ${pane()}`);
   await tell(people, talk, words, group, topic, { kind: 'caughtUp' });
+}
+
+async function isolatesDrafts(): Promise<void> {
+  const sends = () => did.filter(action => action.kind === 'send').length;
+  const before = sends();
+  await go(`#/chats/${KIM.id}`);
+  type('Private draft');
+  const picked = new DataTransfer();
+  picked.items.add(new File(['private'], 'private.txt'));
+  const canvas = new OffscreenCanvas(4, 4);
+  canvas.getContext('2d')?.fillRect(0, 0, 4, 4);
+  picked.items.add(new File([await canvas.convertToBlob()], 'private.png'));
+  box().dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: picked }));
+  await until(() => document.querySelector('.agt-draft[title="private.txt"]') !== null && document.querySelector('.agt-draft img') !== null, 'Both files staged');
+  const preview = element<HTMLImageElement>('.agt-draft img').src;
+  assert(preview.startsWith('blob:'), 'Staged picture has a local preview');
+  const switchTo = async (id: string, early = '') => {
+    await tell({ kind: 'link', link: 'off' }, { kind: 'link', link: 'connecting' });
+    assert(box().value === '', 'No draft while the account is unknown');
+    if (early) type(early);
+    const other = id === 'other';
+    const me = other ? { id: 1310, login: 'other-example' } : DANA;
+    await tell({ kind: 'membership', id }, { kind: 'link', link: 'connected' }, { kind: 'run' }, people,
+      { ...talk, id: other ? ID(33) : TALK, members: [{ github: me, read: 2 }, talk.members[1]] },
+      ...(id === 'dana' ? [words, group, topic] : []), { kind: 'caughtUp' });
+    assert(document.querySelector('.agt-draft') === null, 'Staged files were released on sign-out');
+  };
+  await switchTo('other');
+  assert(await fetch(preview).then(() => false, () => true), 'The old preview URL was revoked');
+  assert(box().value === '', 'The same recipient has no draft for someone else');
+  type('Another account');
+  await switchTo('different-server');
+  assert(box().value === '', 'Nor on a different server');
+  await switchTo('dana');
+  assert(box().value === 'Private draft' && sends() === before, 'Only the owner recovers the draft without sending');
+  await switchTo('dana', 'While connecting');
+  assert(box().value === 'Private draft\n\nWhile connecting', 'Typing while reconnecting keeps the saved draft too');
+  type('');
 }
 
 async function givesBackWhatDidNotLeave(): Promise<void> {
@@ -282,7 +321,7 @@ async function saysHowLongChatIsKept(): Promise<void> {
 export async function run(): Promise<{ name: string; error?: string }[]> {
   Date.now = () => NOON;
   document.hasFocus = () => true;
-  window.localStorage.removeItem('shifting.chat-drafts');
+  window.localStorage.setItem('shifting.chat-drafts', JSON.stringify([[String(KIM.id), 'Unowned legacy draft']]));
   const bridge: Record<string, unknown> = {
     getChat: async () => { if (down !== null) throw new Error(down); return { number: updates, state: NO_CHAT }; },
     onChat: (callback: typeof hear) => { hear = callback; return () => undefined; },
@@ -301,6 +340,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['Chats is there at once, and says when it can’t be read', triesAgain],
     ['A chat opened early takes what’s written', takesWordsEarly],
     ['So does a group', opensAGroupEarly],
+    ['Drafts and staged files stay with their account', isolatesDrafts],
     ['A message that didn’t leave comes back above the next one', givesBackWhatDidNotLeave],
     ['An edit stays open until it’s saved', keepsAnEdit],
     ['A question stays until what it asks is done', keepsAQuestionUntilItIsDone],

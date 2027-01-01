@@ -30,6 +30,7 @@ struct ChatPictureViewer: View {
   @State private var at: Int?
   @State private var isLarge = false
   @State private var overlays = Overlays()
+  @State private var shown: [UUID: ChatKept] = [:]
 
   var body: some View {
     let key = ChatFileList.Key(which: .pictures, place: chats.state.placeOfFiles(start.conversation))
@@ -39,7 +40,7 @@ struct ChatPictureViewer: View {
     let count = min(list?.count ?? 0, 100_000)
     let first = list?.files.firstIndex { $0.id == start.id }
     let current = first.flatMap { list?.files[safe: $0 - (at ?? 0)] } ?? start
-    let covered = chats.coversPictures(of: current.from.id)
+    let covered = hidden(current) != nil || chats.coversPictures(of: current.from.id)
     OverlayHost {
       VStack(spacing: 0) {
         HStack(spacing: 8) {
@@ -56,7 +57,7 @@ struct ChatPictureViewer: View {
           if let first {
             pages(list, count, first: first)
           } else {
-            ChatLargePicture(shared: start, isLarge: $isLarge)
+            picture(start, zoom: $isLarge)
           }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -90,13 +91,26 @@ struct ChatPictureViewer: View {
     .modifier(ReadsWholeMemo(place: start.conversation))
   }
 
+  private func hidden(_ shared: ChatSharedFile) -> ChatKept? {
+    let why = chats.state.kept(shared)
+    return shown[shared.id] == why ? nil : why
+  }
+
+  @ViewBuilder private func picture(_ shared: ChatSharedFile, zoom: Binding<Bool>) -> some View {
+    if let hidden = hidden(shared) {
+      ChatKeptText(why: hidden.words) { shown[shared.id] = hidden }.padding(.horizontal, 24)
+    } else {
+      ChatLargePicture(shared: shared, isLarge: zoom).id(shared.id)
+    }
+  }
+
   private func pages(_ list: ChatFileList?, _ count: Int, first: Int) -> some View {
     ScrollView(.horizontal, showsIndicators: false) {
       LazyHStack(spacing: 0) {
         ForEach(first + 1 - count ..< first + 1, id: \.self) { index in
           Group {
             if let shared = list?.files[safe: first - index] {
-              ChatLargePicture(shared: shared, isLarge: index == at ? $isLarge : .constant(false))
+              picture(shared, zoom: index == at ? $isLarge : .constant(false))
             } else {
               Spinner(size: 20, color: Slate.mutedForeground)
             }
@@ -127,7 +141,7 @@ struct ChatPictureViewer: View {
     if current.from.id != chats.me?.id, chats.state.canReport(current.from.id, message: current.message), let message = chats.state.message(current.message, in: current.conversation) {
       actions.append(.init(title: String(localized: "Report message"), icon: "flag") { overlays.sheet { ChatReportSheet(person: current.from, message: message) } })
     }
-    overlays.alert(current.file.name, actions: actions)
+    overlays.alert(covered ? String(localized: "Picture") : current.file.name, actions: actions)
   }
 }
 

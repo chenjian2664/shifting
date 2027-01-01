@@ -24,7 +24,8 @@ import { PinsPanel, SearchPanel } from './Beside';
 import { NewTopic } from './ChatDialogs';
 import { useChat, useChatAct } from './chatStore';
 import { BackToChats, BesideButtons, ChatPane, earlyChat, foldedItems, keepItems } from './DirectChat';
-import { replyOnGitHub, threadStart } from './githubReplies';
+import { useUserProfile } from '../settings/ProfilePage';
+import { threadStart } from './githubReplies';
 import GroupDetails from './GroupDetails';
 import InThisChat from './InThisChat';
 import { ItemIcon, linkedComment, stateWord } from './LinkCards';
@@ -155,10 +156,11 @@ function Thread({ under, topic, group, people, admin, onClose }: { under: ChatMe
   const comments = linksOf(under).filter(link => link.kind === 'comment');
   const link = comments.length === 1 ? comments[0] : undefined;
   const preview = link && previewOf(link.reference);
+  const login = useUserProfile(link !== undefined)?.login;
   // Only a comment you can read is one you can answer; its card in the thread reads it.
   const start = link !== undefined && preview?.kind === 'pull' ? threadStart(linkedComment(preview.detail, link.comment)?.payload) : null;
   const pull = link && `${link.reference.owner}/${link.reference.repo} #${link.reference.number}`;
-  const target = `${pull} ${start}`;
+  const target = `${login} ${pull} ${start} ${link?.comment}`;
   // You ticked it for that one alone, and whoever wrote the message can still change what it links.
   if (also !== null && also !== target) setAlso(null);
   const name = topic.topic?.name ?? '';
@@ -172,8 +174,8 @@ function Thread({ under, topic, group, people, admin, onClose }: { under: ChatMe
       <Button type="button" variant="ghost" size="icon-sm" aria-label="Close thread" title="Close thread" onClick={onClose}><X size={16} aria-hidden="true" /></Button>
     </header>
     <Talk name={name} conversation={topic} under={under} people={people} admin={admin} deleting="It goes for everyone in the group." empty="No replies yet." placeholder="Reply in thread"
-      end={link === undefined || start === null ? undefined : <label className="chat-also" title="Posts the same words to this review thread on GitHub, as you">
+      end={link === undefined || start === null || login === undefined ? undefined : <label className="chat-also" title="Posts the same words to this review thread on GitHub, as you">
         <input type="checkbox" checked={also !== null} onChange={event => setAlso(event.target.checked ? target : null)} />Also reply on GitHub, {alone}</label>}
-      onSent={also !== null && link !== undefined && start !== null ? (id, text) => void replyOnGitHub(id, text, link.reference, start) : undefined} />
+      review={also === target && link !== undefined && start !== null && login !== undefined ? { login, reference: link.reference, comment: link.comment, start } : undefined} />
   </aside>;
 }

@@ -13,7 +13,7 @@
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Download, FileArchive, FileCode, FilePlay, FileText, Folder, ImageOff, X, type LucideIcon } from 'lucide-react';
-import { chatFileAddress, filesKey, pictureType, type ChatConversation, type ChatFile, type ChatFileList, type ChatMessage, type ChatSharedFile, type RemoteGitHubUser } from '@shifting/remote/contracts';
+import { chatFileAddress, filesKey, hiddenBy, pictureType, type ChatConversation, type ChatFile, type ChatFileList, type ChatMessage, type ChatPeople, type ChatSharedFile, type RemoteGitHubUser } from '@shifting/remote/contracts';
 import { Button } from '@shifting/ui/slate';
 import { MOST_PIXELS } from '../agents/ImageAttachment';
 import { errorMessage } from '../errorMessage';
@@ -56,18 +56,24 @@ export function SmallPicture({ file }: { file: ChatFile }) {
 /** The people whose pictures you asked to see, though they aren't your friends. */
 const asked = keptMap('shifting.chat-pictures-shown', 500, (value): value is true => value === true);
 
+function usePictureKey(id: number): string | undefined {
+  return useChat(({ membership }) => membership === undefined ? undefined : `${membership} ${id}`);
+}
+
 /** Whether someone's pictures wait until you ask to see them: always for people who aren't your friends, unless you said otherwise in Settings. */
 export function useCovered({ id }: RemoteGitHubUser): boolean {
   // 0 is you, before any chat says who you are.
   const waits = useChat(({ people, conversations }) => id !== 0 && people !== null && people.privacy.cover !== false && !people.friends.some(friend => friend.github.id === id)
     && Object.values(conversations)[0]?.members[0]?.github.id !== id);
-  const shown = useSyncExternalStore(asked.subscribe, () => asked.get(String(id)) === true);
+  const key = usePictureKey(id);
+  const shown = useSyncExternalStore(asked.subscribe, () => key !== undefined && asked.get(key) === true);
   return waits && !shown;
 }
 
 /** In the place of someone's pictures. */
 export function Covered({ from, count = 1 }: { from: RemoteGitHubUser; count?: number }) {
-  return <Cover onShow={() => asked.set(String(from.id), true)}>{count === 1 ? 'A picture' : `${count} pictures`} from someone who isn’t your friend</Cover>;
+  const key = usePictureKey(from.id);
+  return <Cover onShow={() => { if (key !== undefined) asked.set(key, true); }}>{count === 1 ? 'A picture' : `${count} pictures`} from someone who isn’t your friend</Cover>;
 }
 
 export function Cover({ children, onShow }: { children: ReactNode; onShow: () => void }) {
@@ -215,10 +221,22 @@ function inMemo(memo: ChatConversation, which: 'pictures' | 'others'): ChatFileL
   return { which, in: memo.id, page: 0, files, count: files.length };
 }
 
-/** The pictures of a chat, or of your memo, as far as they're listed here. */
-export function usePictures(conversation: ChatConversation | undefined): ChatFileList | undefined {
-  const list = useChat(state => conversation === undefined || conversation.memo ? undefined : state.files[filesKey({ which: 'pictures', in: placeOfFiles(conversation) })]);
-  return useMemo(() => conversation?.memo ? inMemo(conversation, 'pictures') : list, [conversation, list]);
+/** The server leaves a blocked sender out of file lists even in a direct chat. */
+export function fileHiddenBy(people: ChatPeople | null, conversation: ChatConversation | undefined, { message, from }: ChatSharedFile) {
+  if (conversation?.topic === undefined && people?.blocked.some(each => each.github.id === from.id)) return 'blocked';
+  return hiddenBy(people, conversation ?? { members: [] }, { id: message, from });
+}
+
+/** A saved list can predate a report or a block, including when it arrives after one. */
+export function useFileList(conversation: ChatConversation | undefined, which: 'pictures' | 'others'): ChatFileList | undefined {
+  const people = useChat(state => state.people);
+  const list = useChat(state => conversation === undefined || conversation.memo ? undefined : state.files[filesKey({ which, in: placeOfFiles(conversation) })]);
+  return useMemo(() => {
+    if (conversation?.memo) return inMemo(conversation, which);
+    if (list === undefined) return undefined;
+    const files = list.files.filter(each => fileHiddenBy(people, conversation, each) === null);
+    return files.length === list.files.length ? list : { ...list, files, count: files.length + Math.max(0, list.count - list.files.length) };
+  }, [conversation, which, list, people]);
 }
 
 /** At most this often, however much comes and goes: each time costs everyone in the chat, and only one of them is behind it. */
@@ -228,21 +246,21 @@ const LISTED_MS = 10_000;
 export function useSharedFiles(conversation: ChatConversation): { pictures?: ChatFileList; others?: ChatFileList } {
   const place = placeOfFiles(conversation);
   const own = conversation.memo === true;
-  const pictures = usePictures(conversation);
-  const listed = useChat(state => state.files[filesKey({ which: 'others', in: place })]);
-  const others = useMemo(() => own ? inMemo(conversation, 'others') : listed, [own, conversation, listed]);
+  const pictures = useFileList(conversation, 'pictures');
+  const others = useFileList(conversation, 'others');
   const ready = useChat(state => state.people?.room !== undefined && state.link === 'connected' && !state.catching);
   // The files of the messages here; another reaction to one changes nothing in the lists.
   const here = useChat(state => Object.values(state.conversations).filter(held => placeOfFiles(held) === place)
     .flatMap(({ messages }) => messages.flatMap(({ files = [] }) => files.map(file => file.id))).join());
-  const asked = useRef({ place: '', at: 0 });
+  const hidden = useChat(({ people }) => `${people?.blocked.map(each => each.github.id).join()}:${people?.reported?.map(each => each.message).join()}`);
+  const asked = useRef({ place: '', hidden: '', at: 0 });
   useEffect(() => {
     if (!ready || own) return;
     const timer = setTimeout(() => {
-      asked.current = { place, at: Date.now() };
+      asked.current = { place, hidden, at: Date.now() };
       for (const which of ['pictures', 'others'] as const) void window.bridge.chat({ kind: 'listFiles', which, in: place, page: 0 }).catch(() => undefined);
-    }, asked.current.place === place ? Math.min(LISTED_MS, asked.current.at + LISTED_MS - Date.now()) : 0);
+    }, asked.current.place === place && asked.current.hidden === hidden ? Math.min(LISTED_MS, asked.current.at + LISTED_MS - Date.now()) : 0);
     return () => clearTimeout(timer);
-  }, [ready, own, place, here]);
+  }, [ready, own, place, here, hidden]);
   return { pictures, others };
 }

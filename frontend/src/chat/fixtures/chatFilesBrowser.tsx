@@ -46,7 +46,7 @@ const TOLD = [say(1, SAM, '09:02', 'Release 1.8 is cut tomorrow at 10:00 UTC. An
   say(5, KENJI, '09:48', 'And the run that failed last night. The server said to wait for a day:', [LOG])];
 const PEOPLE: ChatPeople = { privacy: { messages: 'shared', requests: 'anyone', findable: true, receipts: true, cover: true }, notifications: { direct: true, mentions: true, groups: false, showText: false },
   friends: [KENJI, SAM, MIRA, ANA].map(github => ({ github, shared: 3 })), incoming: [], outgoing: [], blocked: [], admins: [DANA.id, MIRA.id], room: { used: 75_000_000, most: 300_000_000 } };
-let state: ChatState = { ...NO_CHAT, link: 'connected', people: PEOPLE,
+let state: ChatState = { ...NO_CHAT, membership: 'dana', link: 'connected', people: PEOPLE,
   groups: { [GROUP]: { id: GROUP, name: 'harbor/mirror', general: GENERAL, muted: false, pinned: false, listed: true, people: [DANA, KENJI, SAM, MIRA, ANA, LEO].map(github => ({ github, admin: github === SAM })) } },
   conversations: Object.fromEntries([chat(GENERAL, TOLD, { topic: { group: GROUP, name: 'General', last: 5 } }),
     chat(TALK, [say(1, KENJI, '10:06', 'Send the log too, please. I want to see the waits.')], { members: [{ github: DANA, read: 1 }, { github: KENJI, read: 1 }] })].map(each => [each.id, each])) };
@@ -308,6 +308,39 @@ export async function drop(): Promise<void> {
   for (const name of ['one.txt', 'two.txt']) await click(button(`Leave out ${name}`));
 }
 
+export async function hiddenFiles(): Promise<void> {
+  await go(`#/chats/topic/${GENERAL}`);
+  const tiles = () => [...document.querySelectorAll<HTMLButtonElement>('.chat-links__pictures button')].map(each => each.title);
+  const open = (name: string) => click(button(`Open ${name}`, element('.chat-links__pictures')));
+  await open('d.png');
+  assert(dialog().getAttribute('aria-label') === 'Image preview d.png', 'A friend’s picture is open');
+  const before = did.length;
+  const reported = [TOLD[3], TOLD[4]].map(({ id }) => ({ message: id, standing: 'waiting' as const }));
+  await tell({ kind: 'state', ...PEOPLE, reported });
+  assert(document.querySelector('dialog[open]') === null, 'Reporting it closes the open picture');
+  same(tiles(), ['e.png', 'f.png', 'mirrors.png', 'g.png', 'h.png'], 'All pictures in the reported message are gone');
+  assert(!texts('.chat-links__file').join().includes(LOG.name), 'The reported file is gone too');
+  await until(() => did.slice(before).filter(action => action.kind === 'listFiles').length === 2, 'Both lists are refreshed after a report');
+  await tell({ kind: 'listedFiles', which: 'pictures', in: GROUP, page: 0, count: 14, files: PICTURES });
+  await open('mirrors.png');
+  same(texts('.agt-image-viewer__at'), ['3 of 5'], 'A late list cannot bring them back');
+  await tell({ kind: 'state', ...PEOPLE, reported, blocked: [{ github: ANA, shared: 1 }] });
+  assert(document.querySelector('dialog[open]') === null, 'Blocking a sender closes their picture');
+  await go('#/chats');
+  await go(`#/chats/topic/${GENERAL}`);
+  same(tiles(), ['e.png', 'f.png', 'g.png', 'h.png'], 'Reports and blocks still apply on reopening the chat');
+  await open('f.png');
+  await press('ArrowLeft');
+  same([dialog().getAttribute('aria-label'), texts('.agt-image-viewer__at')], ['Image preview g.png', ['2 of 4']], 'Arrows skip a blocked picture');
+  await click(button('Close image preview', dialog()));
+  await click(textButton('Show', row(TOLD[3])));
+  await click(button('Open bench.png', row(TOLD[3])));
+  assert(dialog().getAttribute('aria-label') === 'Image preview bench.png', 'Show still opens the picture from the message itself');
+  await click(button('Close image preview', dialog()));
+  await tell({ kind: 'state', ...PEOPLE });
+  await go(`#/chats/${KENJI.id}`);
+}
+
 export async function others(): Promise<void> {
   const [first, second, long] = [say(2, LEO, '10:10', 'Is this the mirror you meant?', [picture('mirror.png', 1200, 750)]), say(3, LEO, '10:11', '', [picture('one.png', 900, 580), picture('two.png', 900, 580)]), say(4, KENJI, '10:12', 'The whole release page:', [picture('tall.png', 1320, 4320)])];
   await tell({ kind: 'messages', conversation: TALK, gap: false, messages: [first, second, long, say(5, DANA, '10:12', 'Fixed on main.', undefined, { replyTo: first.id })] });
@@ -326,6 +359,10 @@ export async function uncover(): Promise<void> {
   // With no words, what can be done with a message stands beside its pictures.
   const [shown, acts] = ['.chat-pics:first-child', '.slate-msg-actions'].map(each => element(`.slate-msg:has(.slate-msg-body > .chat-pics:first-child) ${each}`).getBoundingClientRect());
   assert(acts.left - shown.right === 4 && acts.top - shown.top === 2, `Beside them: ${acts.left - shown.right}, ${acts.top - shown.top}`);
+  await tell({ kind: 'membership', id: 'another-server' });
+  assert(document.querySelectorAll('.chat-pane .chat-cover').length === 2, 'A different membership has not asked to see these pictures');
+  await tell({ kind: 'membership', id: 'dana' });
+  assert(document.querySelector('.chat-pane .chat-cover') === null, 'The original membership remembers its own choice');
 }
 
 const SENT = [['staging-heap.zip', 19_200_000, 'kenji-mori', 12], ['mirror-list-twice.mov', 18_000_000, 'harbor/mirror', 3], ['start.cpuprofile', 14_000_000, 'harbor/mirror', 22]] as const;

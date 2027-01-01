@@ -774,11 +774,12 @@ public class Chats
         }
     }
 
-    /** Whether a message is kept already: its sender's devices hear it again as it stands; someone else's ID changes nothing. */
+    /** An existing send stays a duplicate even if its sender has since left the group and may no longer see its replies or reactions. */
     private boolean resent(String accountId, Send send, Out out)
     {
         Optional<ChatMessageEntity> known = messages.findById(send.id().toString());
         known.filter(message -> message.getFromId().equals(accountId))
+                .filter(message -> members.existsById(ChatMemberEntity.id(message.getConversationId(), accountId)))
                 .ifPresent(message -> out.tells.addAll(talk.news(message.getConversationId(), ImmutableList.of(message), ImmutableList.of(accountId))));
         return known.isPresent();
     }
@@ -929,17 +930,22 @@ public class Chats
     private void change(ChatMessageEntity message, Runnable apply, Out out)
     {
         Seat fromSender = seat(message.getConversationId(), message.getFromId()).orElseThrow();
+        boolean counted = message.getWork().isEmpty() && message.getNumber() > fromSender.theirs().getRead();
         apply.run();
         message.changed(fromSender.conversation().nextChange());
-        tellMessage(fromSender, message, out);
+        boolean both = tellMessage(fromSender, message, out);
+        if (both && counted && message.isDeleted()) {
+            tellView(fromSender.flipped(), out);
+        }
     }
 
-    /** Its sender hears a message, and the other too unless it's withheld or the conversation is off their list. */
-    private void tellMessage(Seat fromSender, ChatMessageEntity message, Out out)
+    /** Its sender hears a message, and the other too unless it's withheld or the conversation is off their list. Returns whether both heard. */
+    private boolean tellMessage(Seat fromSender, ChatMessageEntity message, Out out)
     {
         boolean both = !message.isWithheld() && status(fromSender.flipped()) != Status.HIDDEN;
         out.tells.addAll(talk.news(message.getConversationId(), ImmutableList.of(message),
                 both ? ImmutableList.of(message.getFromId(), fromSender.theirs().getAccountId()) : ImmutableList.of(message.getFromId())));
+        return both;
     }
 
     /** Both sides hear how the conversation stands for them. */

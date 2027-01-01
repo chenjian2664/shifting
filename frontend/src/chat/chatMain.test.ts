@@ -129,10 +129,14 @@ it('keeps a link until the window that shows it listens, while the app still ope
   finally { feed.close(); }
 });
 
+const jane = { id: 1002, login: 'jane-example' };
+const status = { server: { host: 'chat.example.com', account: { github: jane, devices: [{ deviceID: 'local', thisDevice: true, joinedAt: 1 }] } } };
+
 it('catches up on the chats even while the work they’re about can’t be read yet', async () => {
   const sent: string[] = [];
   const helper = async (operation: string, payload?: object) => {
     if (operation === 'chatSend') sent.push((JSON.parse((payload as { frame: string }).frame) as { frame: { kind: string } }).frame.kind);
+    if (operation === 'serverStatus') return status;
     return operation === 'chatInbox' ? { chat: { state: 'connected', run: 'one' } } : {};
   };
   const { feed } = startChat({ helper, workspaces: () => { throw new Error('The backend has not reported its port yet.'); }, find: async () => [], window: () => null, reveal: async () => undefined, unsent: '/nowhere/chat-unsent.json', work: NO_WORK });
@@ -144,7 +148,7 @@ it('catches up on the chats even while the work they’re about can’t be read 
 });
 
 it('says who came with your code even where notifications hide what messages say', async () => {
-  const [jane, sam] = [{ id: 1002, login: 'jane-example' }, { id: 1003, login: 'sam-example' }];
+  const sam = { id: 1003, login: 'sam-example' };
   const TALK = '3f2504e0-4f89-41d3-9a0c-0305e82c3310';
   const message = (number: number, more: object) => ({ kind: 'messages', conversation: TALK, gap: false,
     messages: [{ id: `3f2504e0-4f89-41d3-9a0c-${String(number).padStart(12, '0')}`, number, change: number, from: sam, text: 'jane-example', reaches: [], sentAt: 1, deleted: false, reactions: [], ...more }] });
@@ -152,7 +156,7 @@ it('says who came with your code even where notifications hide what messages say
     friends: [], incoming: [], outgoing: [], blocked: [] }, { kind: 'caughtUp' },
   { kind: 'conversation', id: TALK, status: 'open', members: [{ github: jane, read: 0 }, { github: sam, read: 0 }], unread: 1, mentions: 0, muted: false, pinned: false }];
   let waiting: object[] = [];
-  const helper = async (operation: string) => operation !== 'chatInbox' ? {}
+  const helper = async (operation: string) => operation === 'serverStatus' ? status : operation !== 'chatInbox' ? {}
     : { chat: { state: 'connected', run: 'one', frames: Buffer.from(waiting.splice(0).map(frame => `${JSON.stringify({ type: 'chat', frame })}\n`).join('')).toString('base64') } };
   const { feed } = startChat({ helper, workspaces: async () => [], find: async () => [], window: () => null, reveal: async () => undefined, unsent: '/nowhere/chat-unsent.json', work: NO_WORK });
   try {

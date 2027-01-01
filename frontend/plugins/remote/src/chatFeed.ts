@@ -116,7 +116,7 @@ export class ChatFeed {
 
   /** Work updates belong to the same enrollment as the outbox, even if another server lists the same conversation. */
   get membershipId(): string | null {
-    return this.whose === null ? null : createHash('sha256').update(JSON.stringify(this.whose)).digest('hex');
+    return this.state.membership ?? null;
   }
 
   snapshot(): ChatSnapshot {
@@ -165,18 +165,16 @@ export class ChatFeed {
       this.run = null;
       this.takesFiles = false;
     }
-    if (starts || this.whose === null && link === 'connected' && this.state.people === null && chat.frames) {
+    if (starts || this.whose === null && link === 'connected') {
       const current = await this.membership();
-      if (this.whose !== null && current === null) {
-        // The welcome may arrive before the account. Wait for it without throwing away anything this person hasn't sent yet.
+      if (current === null) {
+        // A welcome can precede the account. Keep the sign-in prompt available, but don't adopt any frames until we know whose.
         this.run = null;
-        this.apply([{ kind: 'link', link: 'connecting' }]);
+        this.apply([{ kind: 'link', link: this.whose === null ? 'connected' : 'connecting' }]);
         return;
       }
-      if (current !== null) {
-        if (this.whose !== null && !belongsTo(this.whose, current)) this.apply([{ kind: 'link', link: 'off' }]);
-        if (this.whose === null) this.restore(current);
-      }
+      if (this.whose !== null && !belongsTo(this.whose, current)) this.apply([{ kind: 'link', link: 'off' }]);
+      if (this.whose === null) this.restore(current);
     }
     if (starts) this.run = run;
     const { keys, devices = [] } = chat.memo ?? {};
@@ -212,8 +210,10 @@ export class ChatFeed {
       const known = event.kind === 'messages' ? workOf(before, event.conversation, event.messages) : null;
       this.state = applied(before, event, own);
       if (event.kind === 'messages') {
-        this.announce(latest, event.conversation, event.messages);
-        if (known !== null) this.announceWork(known, event.conversation, event.messages);
+        if (event.before === undefined) {
+          this.announce(latest, event.conversation, event.messages);
+          if (known !== null) this.announceWork(known, event.conversation, event.messages);
+        }
         for (const edit of this.edits) if (event.messages.some(({ id, text }) => id === edit.id && text === edit.text)) edit.saved();
       }
       if (event.kind === 'state') this.takesFiles = event.room !== undefined;
@@ -309,6 +309,7 @@ export class ChatFeed {
         [{ kind: 'sending', message }, ...unsent || message.files !== undefined ? [{ kind: 'unsent', id: message.id, why } as const] : []]));
     }
     this.whose = current;
+    this.apply([{ kind: 'membership', id: createHash('sha256').update(JSON.stringify(current)).digest('hex') }]);
     this.keepOutbox();
   }
 
@@ -330,6 +331,7 @@ export class ChatFeed {
     const action = checkedChatAction(value);
     if (action === null || this.state.link === 'off' || this.state.link === 'unknown') throw new Error('Chat can’t send that.');
     if (action.kind === 'send') {
+      if (this.whose === null) throw new Error('Wait for chat to confirm your account.');
       const { kind: _kind, ...message } = action;
       const { files = [] } = message;
       if (!files.every(file => this.files.has(file))) throw new Error('Those files aren’t here any more. Add them again.');
@@ -342,7 +344,17 @@ export class ChatFeed {
       void this.deliverWaiting();
       return;
     }
-    if (action.kind === 'older') this.apply([{ kind: 'loading', conversation: action.conversation, thread: action.thread }]);
+    if (action.kind === 'older') {
+      const run = this.run;
+      const { conversation, thread, before } = action;
+      this.apply([{ kind: 'loading', conversation, thread }]);
+      try { await this.send(action); }
+      catch (error) {
+        if (this.run === run) this.apply([{ kind: 'loadFailed', conversation, thread, before }]);
+        throw error;
+      }
+      return;
+    }
     if (action.kind !== 'edit') return this.send(action);
     const { id, text } = action;
     const sealed = this.memo.edited(id, text);
@@ -446,13 +458,18 @@ export class ChatFeed {
     const { conversation, githubID, text, files, replyTo, thread } = message;
     const frame = { kind: 'send', id, conversation, githubID, text, files, replyTo, thread } as const;
     const run = this.run;
-    const gone = await this.send(this.memo.is(conversation) ? { ...frame, ...this.memo.words(message), files: files?.map(sealedFile) } : frame).then(() => true, () => false);
-    if (gone) {
-      setTimeout(() => {
-        if (this.run === run && this.state.link === 'connected' && this.waiting(id) !== undefined) this.apply([{ kind: 'unsent', id }]);
-      }, ECHO_MS).unref?.();
+    const fail = () => {
+      if (this.run === run && this.state.link === 'connected' && this.waiting(id) === message) this.apply([{ kind: 'unsent', id }]);
+    };
+    try { await this.send(this.memo.is(conversation) ? { ...frame, ...this.memo.words(message), files: files?.map(sealedFile) } : frame); }
+    catch {
+      // A dropped connection can reach the helper before its notice reaches us. Reconnect retries those sends.
+      await this.hint();
+      fail();
+      return false;
     }
-    return gone;
+    setTimeout(fail, ECHO_MS).unref?.();
+    return true;
   }
 
   /** Puts a message's files on the server, one after another, and says whether the message can follow; not while an earlier try still goes. */

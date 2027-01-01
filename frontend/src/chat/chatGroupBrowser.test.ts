@@ -26,6 +26,7 @@ it('draws a group’s topics and threads, answers a review comment on GitHub onl
       await capture('mention');
       await step('thread');
       await capture('thread');
+      await step('interrupt');
       window.setSize(760, 900);
       await step('narrow');
       await capture('thread-narrow');
@@ -39,7 +40,9 @@ it('draws a group’s topics and threads, answers a review comment on GitHub onl
       await capture('new-group');
       await step('join');
       await capture('join');
-      await step('joined');`,
+      await step('joined');
+      await new Promise(resolve => { window.webContents.once('did-finish-load', resolve); window.reload(); });
+      await step('reopen');`,
   });
   expect(result).toEqual({ passed: true });
 }, deadline(60_000));

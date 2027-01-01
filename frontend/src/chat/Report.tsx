@@ -11,13 +11,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useId, useState } from 'react';
-import { MOST_NOTE, type ChatFile, type ChatReason, type RemoteGitHubUser } from '@shifting/remote/contracts';
+import { useId, useState, type ReactNode } from 'react';
+import { MOST_NOTE, type ChatFile, type ChatReason, type ChatRequest, type RemoteGitHubUser } from '@shifting/remote/contracts';
 import { Choice, ChoiceGroup, Textarea } from '@shifting/ui/slate';
 import { say } from '../said';
 import { ChatDialog } from './ChatDialogs';
 import { useChat, useChatAct } from './chatStore';
-import { cleaned, wordsOf } from './model';
+import { cleaned, keptWords, wordsOf } from './model';
 
 export const REASONS: Record<ChatReason, string> = { spam: 'Spam or a scam', insult: 'Insults, threats or hate', sexual: 'Sexual content', other: 'Something else' };
 
@@ -32,8 +32,9 @@ export function ReportDialog({ reported: { person, message }, onClose }: { repor
   const [typed, setTyped] = useState('');
   const [block, setBlock] = useState(true);
   const id = useId();
-  const asked = people?.incoming.find(request => request.person.github.id === person.id)?.note;
-  const words = message === undefined ? asked : wordsOf(message);
+  const asked = people?.incoming.find(request => request.person.github.id === person.id);
+  const preview = message !== undefined ? <span>{wordsOf(message)}</span> : asked?.note === undefined ? null
+    : <RequestNote request={asked}><span>{wordsOf({ text: asked.note })}</span></RequestNote>;
   const blocked = people?.blocked.some(each => each.github.id === person.id) === true;
   const note = cleaned(typed);
   return <ChatDialog title={message === undefined ? `Report ${person.login}` : 'Report this message'} confirm="Send report" error={error} onClose={onClose} onConfirm={reason === undefined ? null
@@ -44,7 +45,7 @@ export function ReportDialog({ reported: { person, message }, onClose }: { repor
         // A message's own place says so; nothing on the page shows that a person was.
         if (message === undefined) say(`You reported ${person.login}. An admin will look at it.`);
       })}>
-    {words !== undefined && <div className="chat-report__words"><span>{person.login}</span><span>{message === undefined ? wordsOf({ text: words }) : words}</span></div>}
+    {preview !== null && <div className="chat-report__words"><span>{person.login}</span>{preview}</div>}
     <div className="chat-report__part">
       <span>{message === undefined ? 'What’s wrong?' : 'What’s wrong with it?'}</span>
       <ChoiceGroup aria-label="What’s wrong" value={reason} onValueChange={value => setReason(value as ChatReason)}>
@@ -57,11 +58,25 @@ export function ReportDialog({ reported: { person, message }, onClose }: { repor
     </div>
     {!blocked && <label className="chat-report__block"><input type="checkbox" checked={block} onChange={event => setBlock(event.target.checked)} />
       <span className="chat-two"><span>Block {person.login} too</span><span className="chat-muted">Hides everything they write.</span></span></label>}
-    <p className="chat-muted chat-small">{message !== undefined ? 'Sent only to server admins, with the 5 messages before it.' : asked !== undefined ? 'Sent only to server admins, with their request.' : 'Sent only to server admins.'}</p>
+    <p className="chat-muted chat-small">{message !== undefined ? 'Sent only to server admins, with the 5 messages before it.' : asked?.note !== undefined ? 'Sent only to server admins, with their request.' : 'Sent only to server admins.'}</p>
   </ChatDialog>;
 }
 
 /** In a message's place while it's kept from you: why, and the way to read it anyway. */
 export function Kept({ why, className, onShow }: { why: string; className: string; onShow: () => void }) {
   return <div className={className}>{why} <button type="button" className="slate-msg-link" onClick={onShow}>Show</button></div>;
+}
+
+/** Someone's words, once you ask to see them if they're kept from you, and again when that's for another reason. */
+export function Covered({ why, children }: { why: string | null; children: ReactNode }) {
+  const [shown, setShown] = useState<string | null>(null);
+  return why === null || why === shown ? children : <Kept why={why} className="chat-note" onShow={() => setShown(why)} />;
+}
+
+/** Incoming notes are covered in every view, each with its own choice to show them. */
+export function RequestNote({ request: { id, person: { github }, note, askedAt, offensive }, children }: { request: ChatRequest; children?: ReactNode }) {
+  const people = useChat(state => state.people);
+  if (note === undefined) return null;
+  const why = keptWords(people, { members: [] }, { id, from: github, text: note, sentAt: askedAt, offensive });
+  return <Covered key={id} why={why}>{children ?? <p className="chat-note">{note}</p>}</Covered>;
 }

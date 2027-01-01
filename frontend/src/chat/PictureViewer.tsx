@@ -17,7 +17,7 @@ import { chatFileAddress, type ChatSharedFile } from '@shifting/remote/contracts
 import { ImageViewer } from '../agents/ImageAttachment';
 import { errorMessage } from '../errorMessage';
 import { useChat } from './chatStore';
-import { copyPicture, Covered, placeOfFiles, useCovered, usePictures, useSaving, wholePicture } from './Files';
+import { copyPicture, Covered, fileHiddenBy, placeOfFiles, useCovered, useFileList, useSaving, wholePicture } from './Files';
 import { jumpTo } from './jump';
 import { dayAndTime, routeOf } from './model';
 
@@ -31,11 +31,16 @@ export default function PictureViewer({ start, onClose }: { start: ChatSharedFil
   const where = useChat(state => state.conversations[conversation]);
   const own = where?.memo === true;
   const place = where === undefined ? conversation : placeOfFiles(where);
-  const list = usePictures(where);
+  const list = useFileList(where, 'pictures');
+  const hidden = useChat(state => fileHiddenBy(state.people, where, current));
+  // A picture opened from a message after Show stays open only for that choice.
+  const [shown] = useState(hidden);
+  const hide = hidden !== null && (current !== start || hidden !== shown);
+  useEffect(() => { if (hide) onClose(); }, [hide, onClose]);
   const covered = useCovered(from);
   const { saved, save, trouble } = useSaving(file);
   const showing = useRef(file.id);
-  showing.current = file.id;
+  showing.current = hide ? '' : file.id;
   const load = useCallback(async () => {
     // Those passed on the way to another aren't asked for whole.
     await new Promise(rests => setTimeout(rests, RESTS_MS));
@@ -45,10 +50,11 @@ export default function PictureViewer({ start, onClose }: { start: ChatSharedFil
 
   // Asked for page by page, until the picture that's open is on one with the ones around it.
   const at = list?.files.findIndex(each => each.file.id === file.id) ?? -1;
-  const more = list !== undefined && list.files.length < list.count && at + 2 > (at < 0 ? 0 : list.files.length) ? list.page + 1 : null;
+  const more = hidden === null && list !== undefined && list.files.length < list.count && at + 2 > (at < 0 ? 0 : list.files.length) ? list.page + 1 : null;
   useEffect(() => { if (!own) void window.bridge.chat({ kind: 'listFiles', which: 'pictures', in: place, page: 0 }).catch(() => undefined); }, [own, place]);
   useEffect(() => { if (more !== null) void window.bridge.chat({ kind: 'listFiles', which: 'pictures', in: place, page: more }).catch(() => undefined); }, [place, more]);
 
+  if (hide) return null;
   const beside = (step: number) => {
     const to = at < 0 ? undefined : list?.files[at - step];
     return to && (() => { setSaid(null); setCurrent(to); });

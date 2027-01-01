@@ -22,7 +22,7 @@ import { useHash } from '../useHash';
 import AddFriend from './AddFriend';
 import { JoinWithLink, NewGroup } from './ChatDialogs';
 import ChatList from './ChatList';
-import { useChat } from './chatStore';
+import { chatSession, useChat } from './chatStore';
 import DirectChat, { ChatPane } from './DirectChat';
 import { FromChat } from './FromChat';
 import GroupChat from './GroupChat';
@@ -39,6 +39,7 @@ import '../css/chat.css';
  * `onSetUp` leads someone who has only their chats so far to the rest of Shifting.
  */
 export default function ChatsPage({ onSetUp }: { onSetUp?: () => void }) {
+  const session = useChat(chatSession);
   const link = useChat(state => state.link);
   const friends = useChat(state => state.people?.friends);
   const account = useNameless();
@@ -65,7 +66,7 @@ export default function ChatsPage({ onSetUp }: { onSetUp?: () => void }) {
       {account.admin && <Button type="button" onClick={() => { window.location.hash = settingsRoute('remote-server'); }}>Open {page}</Button>}
     </div>;
   }
-  return <FromChat.Provider value><div className="chat-page">
+  return <FromChat.Provider key={session} value><div className="chat-page">
     <ChatList target={target} onAdd={() => setAsking('friend')} onNewGroup={() => setAsking('group')} onJoin={() => setAsking('link')} onSetUp={onSetUp} />
     {target === undefined ? <ChatPane label="Chat">{friends !== undefined && <p className="chat-none"><MessageSquare size={20} aria-hidden="true" />Pick a chat</p>}</ChatPane>
       : target === 'memo' ? <MemoChat /> : target === 'requests' ? <Requests /> : target === 'reports' ? <Reports /> : target.startsWith('topic/') ? <GroupChat topicID={target.slice('topic/'.length)} />

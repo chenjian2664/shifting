@@ -111,7 +111,6 @@ private struct TopicTab: View {
 /// The replies under one message, which stay out of the topic. Under a review comment they can go to GitHub too.
 struct ThreadPage: View {
   @Environment(Chats.self) private var chats
-  @Environment(CompanionSyncService.self) private var sync
   let conversation: UUID
   let message: UUID
   /// The message as it was, for when it's no longer held after a long time away.
@@ -124,7 +123,7 @@ struct ThreadPage: View {
     if let topic, let under, let group {
       let name = topic.topic?.name ?? ""
       ChatTalk(conversation: topic, under: under, people: group.people.map(\.github), admin: group.isAdmin(topic.me), empty: String(localized: "No replies yet."),
-               prompt: String(localized: "Reply in thread"), deleting: String(localized: "It goes for everyone in the group."), review: review(under))
+               prompt: String(localized: "Reply in thread"), deleting: String(localized: "It goes for everyone in the group."), review: chats.review(under))
       {
         SlateHeader(title: String(localized: "Thread"), subtitle: "\(group.name) · \(ChatLink.topic(name)?.short ?? name)") { SlateBackButton() } trailing: {
           Color.clear.frame(width: 44, height: 44)
@@ -136,22 +135,6 @@ struct ThreadPage: View {
         SlateEmpty(icon: "messages-square", title: String(localized: "This thread isn’t here any more.")) {}
       }
     }
-  }
-
-  /// The one review comment the message links, when this iPhone can read it, since only then can it be answered.
-  private func review(_ under: ChatMessage) -> (item: ChatItem, thread: String, reply: (String) async throws -> String)? {
-    let comments = (under.deleted ? [] : ChatLink.links(in: under.text)).compactMap { link -> (ChatItem, Int64)? in
-      if case let .comment(item, id) = link.kind {
-        return (item, id)
-      }
-      return nil
-    }
-    guard comments.count == 1, let (item, id) = comments.first, let thread = chats.github.comment(item, id: id)?.thread.id else { return nil }
-    return (item, thread, { [sync] text in
-      guard let client = ChatGitHub.client(sync) else { throw HostingWriteError.refused(String(localized: "Sign in to GitHub on this iPhone first.")) }
-      guard let url = try await client.reply(thread: thread, body: text) else { throw HostingWriteError.unknown }
-      return url
-    })
   }
 }
 

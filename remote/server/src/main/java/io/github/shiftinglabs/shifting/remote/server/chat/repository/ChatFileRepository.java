@@ -25,10 +25,11 @@ import java.util.List;
 public interface ChatFileRepository
         extends JpaRepository<ChatFileEntity, String>
 {
-    /** The pictures, or the other files, that someone sees in these conversations, but not of people they blocked. */
+    /** The pictures or other files someone sees outside their messages, excluding blocked senders and messages they reported. */
     String SEEN = " FROM ChatFileEntity f JOIN ChatMessageEntity m ON m.id = f.messageId WHERE f.conversationId IN :conversationIds " +
             "AND (m.withheld = false OR m.fromId = :viewerId) AND (:pictures = true AND f.width IS NOT NULL OR :pictures = false AND f.width IS NULL) " +
-            "AND m.fromId NOT IN (SELECT a.id FROM AccountEntity a JOIN ChatBlockEntity b ON b.githubId = a.githubId WHERE b.blockerId = :viewerId)";
+            "AND m.fromId NOT IN (SELECT a.id FROM AccountEntity a JOIN ChatBlockEntity b ON b.githubId = a.githubId WHERE b.blockerId = :viewerId) " +
+            "AND NOT EXISTS (SELECT 1 FROM ChatReportEntity r JOIN r.by b WHERE r.messageId = m.id AND b.accountId = :viewerId)";
 
     @Query("SELECT f AS file, m AS message" + SEEN + " ORDER BY m.sentAt DESC, m.number DESC, f.place DESC")
     List<InMessage> seen(Collection<String> conversationIds, String viewerId, boolean pictures, Pageable page);
