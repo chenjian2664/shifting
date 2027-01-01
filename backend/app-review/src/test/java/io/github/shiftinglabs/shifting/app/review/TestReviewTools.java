@@ -960,6 +960,22 @@ class TestReviewTools
     }
 
     @Test
+    void aPointAboutNoLineIsSetAsideWhoeverSaidYesToIt()
+    {
+        sealed(ImmutableList.of(discoveryCandidate(1, CANDIDATE), lead(2)), "2");
+        readSource();
+        Map<String, Object> message = ImmutableMap.of("comment", "Commit message: say what changes for the caller, such as “Reject empty uploads”.", "why", "It is only wording.");
+        Map<String, Object> lineless = ImmutableMap.of("comment", "One helper would do.", "why", "It saves two lines.");
+        Map<String, Object> disproved = rejected(1, "WRONG", ImmutableMap.of());
+
+        // Without its lines, a point about code still counts as dropped.
+        assertThat(call("review_finish", finish("around", ImmutableList.of(disproved, rejected(2, "STYLE", ImmutableMap.of("aside", lineless))))).at("/error/message").asText())
+                .contains("candidates 2: save each");
+        assertThat(call("review_finish", finish("aside", ImmutableList.of(disproved, rejected(2, "STYLE", ImmutableMap.of("aside", message))))).path("status").asText())
+                .isEqualTo("accepted");
+    }
+
+    @Test
     void aFaultOnlyTheInvestigationSawIsSetAside()
     {
         sealed(ImmutableList.of(onlyInvestigated(1, Perspective.BEHAVIOR), onlyInvestigated(2, Perspective.INTERACTIONS), onlyInvestigated(3, Perspective.DESIGN),
@@ -1251,7 +1267,7 @@ class TestReviewTools
         assertThat(bridge.instruction()).contains("drive the changed code end", "Never call a test unavailable without running it", "never attempted is not unavailable");
         assertThat(bridge.instruction()).contains("at most 40 prose words", "at most 20 words", "executed or only traced from source");
         assertThat(bridge.instruction()).contains("Warnings are only for checks that could not", "stays with the candidate conclusion");
-        assertThat(bridge.instruction()).contains("review_record_discovery", "selectedFindingIds", "uses scope pull_request");
+        assertThat(bridge.instruction()).contains("review_record_discovery", "selectedFindingIds", "with scope pull_request");
         assertThat(bridge.instruction()).contains("at most four children running", "The main agent owns every save", "verify every delegated conclusion");
         // Only the tool that reads may be called by an exploration child; the child gate refuses the rest.
         assertThat(bridge.tools().stream().filter(Tool::subagents)).extracting(Tool::name).containsExactly("review_get_context");
@@ -2852,6 +2868,13 @@ class TestReviewTools
                 .put("scope", "pull_request")
                 .put("evidence", ImmutableList.of(evidence("E1")))
                 .buildOrThrow();
+        // While the review runs such a point is set aside. The user can still ask for one.
+        assertThat(call("review_save_finding", nit).at("/error/message").asText()).contains("set aside, not saved as a finding", "an aside without anchors");
+        assertThat(call("review_finish", finish("finished", ImmutableList.of(assessment(1, "REJECTED")))).path("status").asText()).isEqualTo("accepted");
+        store.updateRun(store.findRun(RUN_ID).orElseThrow().ended(ReviewRun.State.ACCEPTED, Optional.empty(), NOW));
+        when(assignments.resolve(REVIEW_ID, Optional.of(capturedTurn))).thenAnswer(_ ->
+                new ReviewToolAssignment.Binding(store.findRun(RUN_ID).orElseThrow(), Optional.empty(), Optional.empty()));
+
         // A defect needs its lines, a whole-PR finding has none to anchor or to replace, and the scope is a closed choice.
         assertThat(call("review_save_finding", with(nit, "with-severity", "severity", "medium")).at("/error/field").asText()).isEqualTo("severity");
         assertThat(call("review_save_finding", with(nit, "with-anchor", "startAnchor", "A2")).at("/error/field").asText()).isEqualTo("startAnchor");

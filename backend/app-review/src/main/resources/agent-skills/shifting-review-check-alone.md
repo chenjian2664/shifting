@@ -14,6 +14,9 @@ what the rules above say about it:
 - `LEFT` gives an `aside` as well, and its `why` says what would settle the
   claim. A cleanup whose code reading cannot settle is `MAY_BREAK` instead:
   nobody runs it after you.
+- A candidate about a commit message, the description or the release notes that
+  holds is `REJECTED` with an `aside` without anchors, which proposes the actual
+  wording.
 - A candidate that rests on one of this repository's rules is yours to decide:
   `assignment.repositoryRules` has them. A finding that rests on one names its
   id in `memoryIds`.

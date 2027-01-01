@@ -764,7 +764,10 @@ the investigation's own session and undervalues what the others saw. Three reade
 vote on it: the investigation and the second reader by raising it, also through a
 candidate that repeats it, and the checker by supporting it
 (`ReviewValidationPolicy.readers`). With two votes it becomes a Low defect or a
-nit. With only the second reader's it is set aside, and so is one with only the
+nit, unless it is about no line of the change, such as the wording of a commit
+message, the description or the release notes: such a point is always set aside,
+and a running review cannot save it as a finding. With only the second reader's
+vote a claim is set aside, and so is one with only the
 investigation's that is about behavior or interactions: people have asked for
 faults that validation called too small or out of reach. A design point with only
 the investigation's vote may be dropped.

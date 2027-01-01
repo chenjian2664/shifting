@@ -51,6 +51,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
@@ -80,6 +81,9 @@ import static java.util.Objects.requireNonNull;
 /** Ends the assigned review turn with its report: what was covered and, after a validation, the verdict on every candidate. */
 final class ReviewReportWriter
 {
+    /** What a point about no line is about. Leaving the lines out of any other point is no way around the readers' votes. */
+    private static final Pattern NO_LINE = Pattern.compile("\\b(?:commits?|description|release notes?|changelog)\\b", Pattern.CASE_INSENSITIVE);
+
     private static final Logger log = LoggerFactory.getLogger(ReviewReportWriter.class);
 
     private final AgentReviewStore store;
@@ -330,8 +334,8 @@ final class ReviewReportWriter
     /**
      * Validation is the investigation's own session and undervalues what the others saw, and people have asked for faults it called too small or
      * out of reach. So on its own it drops a claim that holds only when nobody else raised it and it is about design. One that two readers said yes
-     * to becomes a finding, or is set aside once the selection is full, and every other one is set aside. All such claims are named at once, since
-     * each refusal costs the agent a whole report.
+     * to becomes a finding, or is set aside once the selection is full or when it is about no line, and every other one is set aside. All such claims
+     * are named at once, since each refusal costs the agent a whole report.
      */
     private static void requirePointsKept(List<ReviewCandidate> candidates, List<ReviewCandidateCheck> checks, List<ReviewCandidateValidation> validations, boolean full)
     {
@@ -351,7 +355,8 @@ final class ReviewReportWriter
             if (validation.reason().filter(Reason::holds).isEmpty() || ownDesign) {
                 continue;
             }
-            if (raised.size() > 1 && !full) {
+            boolean aboutNoLine = validation.aside().filter(aside -> aside.anchor().isEmpty() && NO_LINE.matcher(aside.comment()).find()).isPresent();
+            if (raised.size() > 1 && !full && !aboutNoLine) {
                 outvoted.add(Integer.toString(validation.candidate()));
             }
             else if (validation.aside().isEmpty()) {

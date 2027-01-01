@@ -321,6 +321,14 @@ class TestReviewPrompts
     }
 
     @Test
+    void aPointAboutNoLineIsSetAside()
+    {
+        assertThat(ReviewPrompts.INSTRUCTION).contains("A point about no line of the change, whoever said yes to it: set it aside", "One about no line is still set aside");
+        assertThat(ReviewPrompts.CHECK).contains("description or the release notes is `LEFT` as well");
+        assertThat(ReviewPrompts.CHECK_ALONE).contains("is `REJECTED` with an `aside` without anchors");
+    }
+
+    @Test
     void theRulesAskForTheShortPlainAskAPersonTypes()
     {
         assertThat(ReviewPrompts.INSTRUCTION).contains("Write the comment the user would type", "`Nit:`, `Suggestion:` or `Question:` label",

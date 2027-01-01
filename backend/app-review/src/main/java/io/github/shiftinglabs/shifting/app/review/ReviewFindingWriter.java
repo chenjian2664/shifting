@@ -234,6 +234,10 @@ final class ReviewFindingWriter
         if (!call.run().active() && call.run().state() != ReviewRun.State.ACCEPTED) {
             throw new ReviewInvalidRequestException("validation: new discussion findings require an accepted review; resume or update the review first");
         }
+        if (call.run().active() && draft.wholePullRequest().orElse(false)) {
+            throw new ReviewInvalidRequestException("scope: a point about no line of the change is set aside, not saved as a finding: " + (call.checker()
+                    ? "leave it to validation, or give your verdict an aside when none follows" : "reject its candidate and give the assessment an aside without anchors"));
+        }
         Optional<ReviewAnchor> anchor = anchor(call, draft.wholePullRequest().orElse(false));
         Optional<ReviewFinding> duplicate = findings.stream()
                 .filter(finding -> finding.state() != ReviewFinding.State.WITHDRAWN && finding.title().equalsIgnoreCase(draft.title()) && sameLines(finding.anchor(), anchor))

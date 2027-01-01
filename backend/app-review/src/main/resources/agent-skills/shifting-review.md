@@ -241,6 +241,9 @@ discussions, resumed turns, and report repair.
    SUPPORTED.
    - Two of the three: save it as a Low defect or a Nit, and report it
      SUPPORTED. Once twenty findings are selected, set it aside instead.
+   - A point about no line of the change, whoever said yes to it: set it aside.
+     That is the wording of a commit message, the PR description or the release
+     notes, and how the commits are split.
    - Only the second reader: set it aside.
    - Only your investigation: set a BEHAVIOR or INTERACTIONS candidate aside.
      People have asked for faults that looked too small or out of reach here.
@@ -255,6 +258,7 @@ discussions, resumed turns, and report repair.
    Read the rule with repository_memory, and confirm that it covers these lines
    and that this change breaks it. Then support the candidate as a Nit, or as
    more when it has a consequence of its own, and pass the rule in memoryIds.
+   One about no line is still set aside.
    Places that break one rule the same way are one finding. A rule or outcome
    note saying the user does not want such comments there wins over it.
    To set a candidate aside, give its review_finish assessment an `aside`: the
@@ -338,11 +342,11 @@ discussions, resumed turns, and report repair.
    already says it or the question limit applies, and name which. An
    unselected supported candidate remains supported with its finding and evidence.
    Defects, concrete suggestions, questions and useful nits may coexist. A nit
-   is small optional polish on a test, a name, a comment, a simpler line, a
-   commit message or the PR description. It has a title
-   starting with "Nit:" and no severity. A nit about a commit message or PR
-   description uses scope pull_request without anchors; name its subject in the
-   first sentence, propose actual wording, and cite the source evidence.
+   is small optional polish on a test, a name, a comment or a simpler line. It
+   has a title starting with "Nit:" and no severity. The aside of a point about
+   no line names its subject in the first sentence and proposes the actual
+   wording. Save such a point as a finding, with scope pull_request and without
+   anchors, only when the user asks for it in a discussion.
    Zero findings is valid; never invent or inflate claims to fill a quota.
    When the review has a pull request, read review_get_context kind
    own_threads: the review threads the user started there. Each listed thread
