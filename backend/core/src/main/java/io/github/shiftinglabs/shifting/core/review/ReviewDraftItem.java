@@ -28,8 +28,11 @@ import static java.util.Objects.requireNonNull;
 
 /**
  * One outgoing inline comment in the user's local pending review. A promoted finding keeps the
- * finding identity and revision it was snapshotted from; its body is the user's to edit and never
- * writes back to the finding. Later finding changes do not affect this snapshot or its publication.
+ * finding identity and revision its text comes from; its body is the user's to edit and never
+ * writes back to the finding.
+ *
+ * @param follows whether the text is still the finding's own. Such a comment changes with its finding and leaves the
+ *        review when the finding is withdrawn; once the user changed the text, nothing but the user changes it
  */
 @Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record ReviewDraftItem(
@@ -46,7 +49,8 @@ public record ReviewDraftItem(
         Optional<ReviewPublication> publication,
         Optional<String> commitId,
         OptionalLong replyToCommentId,
-        List<CodeLine> codeLines)
+        List<CodeLine> codeLines,
+        boolean follows)
 {
     public ReviewDraftItem
     {
@@ -67,6 +71,13 @@ public record ReviewDraftItem(
         checkArgument((source == Source.AGENT_FINDING) == findingId.isPresent(), "findingId and source disagree");
         // Retained items predate saved excerpts.
         codeLines = codeLines == null ? ImmutableList.of() : ImmutableList.copyOf(codeLines);
+        checkArgument(!follows || findingId.isPresent(), "only a finding's comment follows it");
+    }
+
+    public ReviewDraftItem(String id, Source source, Optional<String> findingId, OptionalInt findingRevision, String path, String side, int line, OptionalInt startLine,
+            String body, boolean included, Optional<ReviewPublication> publication, Optional<String> commitId, OptionalLong replyToCommentId, List<CodeLine> codeLines)
+    {
+        this(id, source, findingId, findingRevision, path, side, line, startLine, body, included, publication, commitId, replyToCommentId, codeLines, false);
     }
 
     public ReviewDraftItem(String id, Source source, Optional<String> findingId, OptionalInt findingRevision, String path, String side, int line, OptionalInt startLine,
@@ -80,9 +91,16 @@ public record ReviewDraftItem(
         return publication.filter(value -> value.state() == ReviewPublication.State.PUBLISHED).isPresent();
     }
 
+    /** The user's text for the comment. Other words than the finding's are theirs to keep. */
     public ReviewDraftItem withBody(String updatedBody)
     {
-        return toBuilder().body(updatedBody).build();
+        return toBuilder().body(updatedBody).follows(follows && updatedBody.equals(body)).build();
+    }
+
+    /** The comment in its finding's own words, which follow the finding from here on. */
+    public ReviewDraftItem following()
+    {
+        return toBuilder().follows(true).build();
     }
 
     public ReviewDraftItem withIncluded(boolean updatedIncluded)

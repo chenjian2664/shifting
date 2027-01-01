@@ -958,7 +958,10 @@ revisions. Do not infer origin from timestamps or absence from a supported set:
 an automatic finding may have been withdrawn and later reopened.
 Previously unselected supported findings remain in details across later reviews;
 the user can explicitly choose one for publication, but merely discussing it does
-not select it. Preserve outgoing draft text independently of later agent revisions.
+not select it. A comment in the user's outgoing draft follows its finding: a
+revision changes it and a withdrawal takes it out, whenever the draft is read
+(`ReviewPublicationService.followFindings`). Once the user changes its text
+(`ReviewDraftItem.follows`), it is theirs and only they change it.
 
 Selection is a recommendation, not publication authorization. An explicit user
 choice may promote an additional supported finding into a publication draft, still
@@ -1077,7 +1080,8 @@ revisions, seal-time replacement rejection, missing/blocked perspectives, exact
 sealed evidence, carried findings, shared-root-cause mapping, late discoveries, final selection, and
 publication boundaries. The late-selection regression records as many earlier drafts
 as the limit before a stronger supported finding arrives. Related cases cover discussion revisions,
-follow-up findings, unselected-result navigation, and independent outgoing drafts.
+follow-up findings, unselected-result navigation, and outgoing drafts that follow
+their findings until the user edits them.
 
 For material implementation changes, run `mvn verify` in `backend/`, then frontend
 lint, TypeScript checking, tests, and packaging as required by `CONTRIBUTING.md`.

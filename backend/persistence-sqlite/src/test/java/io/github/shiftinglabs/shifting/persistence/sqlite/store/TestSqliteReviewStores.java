@@ -524,7 +524,8 @@ class TestSqliteReviewStores
                 "RIGHT", 42, OptionalInt.empty(), "User-edited wording", true, Optional.empty(), Optional.of(HEAD_SHA), OptionalLong.empty());
         ReviewDraft saved = draftStore.save(ReviewDraft.empty("shifting/sample#7", "shifting/sample", 7, NOW)
                 .withReview("Retained summary", "REQUEST_CHANGES", NOW).withItems(ImmutableList.of(item), NOW));
-        NativeSql.update(entityManager, "UPDATE pr_review_draft SET items_json = json_remove(items_json, '$[0].commitId', '$[0].codeLines') WHERE id = ?", saved.id());
+        NativeSql.update(entityManager, "UPDATE pr_review_draft SET items_json = json_remove(items_json, '$[0].commitId', '$[0].codeLines', '$[0].follows') WHERE id = ?",
+                saved.id());
         entityManager.clear();
 
         ReviewDraft retained = draftStore.find("shifting/sample#7").orElseThrow();
@@ -536,6 +537,7 @@ class TestSqliteReviewStores
             assertThat(value.line()).isEqualTo(42);
             assertThat(value.commitId()).isEmpty();
             assertThat(value.codeLines()).isEmpty();
+            assertThat(value.follows()).isFalse();
         });
     }
 

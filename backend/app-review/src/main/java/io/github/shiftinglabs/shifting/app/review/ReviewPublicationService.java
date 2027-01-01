@@ -58,10 +58,12 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.Lock;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.utils.Locks.withLock;
 import static java.util.Objects.requireNonNull;
@@ -117,12 +119,13 @@ public class ReviewPublicationService
             Optional<ReviewDraft> saved = drafts.find(route.repository().id(), route.number());
             ReviewDraft stored = saved.map(this::effective)
                     .orElseGet(() -> ReviewDraft.empty(draftId(route), route.repository().fullPath(), route.number(), now()));
+            ReviewDraft current = followFindings(stored, reviews::findFinding);
             Supplier<Optional<String>> head = Suppliers.memoize(() -> pullRequests.findHeadSha(route));
-            ReviewDraft draft = !offerFindings ? stored : pullRequests.findStored(route).filter(request -> "open".equalsIgnoreCase(request.state()))
+            ReviewDraft draft = !offerFindings ? current : pullRequests.findStored(route).filter(request -> "open".equalsIgnoreCase(request.state()))
                     .flatMap(request -> reviews.findCompletedPullRequestReview(request.id()))
                     .filter(review -> review.repo().equalsIgnoreCase(route.repository().fullPath()) && review.number().orElse(0) == route.number())
-                    .map(review -> offerFindings(stored, review, reviews.listFindings(review.id()), () -> review.latestCompletedRunId().flatMap(reviews::findRun), head))
-                    .orElse(stored);
+                    .map(review -> offerFindings(current, review, reviews.listFindings(review.id()), () -> review.latestCompletedRunId().flatMap(reviews::findRun), head))
+                    .orElse(current);
             if (draft.items().stream().noneMatch(item -> item.commitId().isEmpty() && item.publication().isEmpty())) {
                 return draft == stored ? draft : savePreparedDraft(draft, saved.isPresent());
             }
@@ -151,13 +154,42 @@ public class ReviewPublicationService
                 return saved;
             }
             ReviewDraft draft = saved.orElseGet(() -> ReviewDraft.empty(id, review.repo(), number, now()));
-            ReviewDraft prepared = offerFindings(draft, review, findings,
+            Map<String, ReviewFinding> known = findings.stream().collect(toImmutableMap(ReviewFinding::id, finding -> finding));
+            ReviewDraft followed = followFindings(draft, findingId -> Optional.ofNullable(known.get(findingId)).or(() -> reviews.findFinding(findingId)));
+            ReviewDraft prepared = offerFindings(followed, review, findings,
                     () -> request.flatMap(pull -> reviews.findCompletedPullRequestReview(pull.id()))
                             .filter(current -> current.id().equals(review.id()) && current.observedHeadSha().equals(review.observedHeadSha()))
                             .flatMap(current -> runs.stream().filter(run -> current.latestCompletedRunId().filter(run.id()::equals).isPresent()).findFirst()),
                     () -> pullRequests.findWorkspacePullRequestDetail(review.workspaceId(), review.repo(), number).map(PullRequestDetail::headSha));
             return prepared == draft ? saved : Optional.of(savePreparedDraft(prepared, saved.isPresent()));
         });
+    }
+
+    /**
+     * Brings the comments that are still their finding's own words up to what the finding says now: asked about one, the reviewer may word it better,
+     * take its code out, or withdraw it, and then it leaves the review. What the user wrote stays, and so does a comment already sent.
+     */
+    private ReviewDraft followFindings(ReviewDraft draft, Function<String, Optional<ReviewFinding>> lookup)
+    {
+        List<ReviewDraftItem> items = draft.items().stream().flatMap(item -> {
+            if (!item.follows() || item.publication().isPresent()) {
+                return Stream.of(item);
+            }
+            Optional<ReviewFinding> source = item.findingId().flatMap(lookup);
+            if (source.filter(finding -> finding.state() == ReviewFinding.State.WITHDRAWN).isPresent()) {
+                return Stream.empty();
+            }
+            return Stream.of(source.filter(finding -> finding.revision() > item.findingRevision().orElse(finding.revision()) && canReplace(finding))
+                    .map(finding -> findingItem(item.id(), finding, finding.body().strip()).withIncluded(item.included())).orElse(item));
+        }).collect(toImmutableList());
+        return items.equals(draft.items()) ? draft : draft.withItems(items, now());
+    }
+
+    /** Whether a finding's new words can stand in the user's review: still open, on lines, and reviewed at the commit they are about. */
+    private boolean canReplace(ReviewFinding finding)
+    {
+        return finding.state() == ReviewFinding.State.OPEN && finding.anchor().isPresent() && !finding.outdated() && !finding.body().isBlank()
+                && finding.body().strip().length() <= MAX_BODY && acceptedAt(finding, finding.validatedHeadSha());
     }
 
     private ReviewDraft offerFindings(ReviewDraft draft, AgentReview review, List<ReviewFinding> findings,
@@ -188,7 +220,7 @@ public class ReviewPublicationService
         List<ReviewDraftItem> additions = candidates.stream()
                 .filter(finding -> selectedIds.contains(finding.id()) && supportsRevision(run, finding))
                 .filter(finding -> !finding.body().isBlank() && finding.body().strip().length() <= MAX_BODY)
-                .map(finding -> findingItem(finding, finding.body().strip())).collect(toImmutableList());
+                .map(finding -> findingItem(UUID.randomUUID().toString(), finding, finding.body().strip())).collect(toImmutableList());
         if (additions.isEmpty()) {
             return draft;
         }
@@ -207,11 +239,11 @@ public class ReviewPublicationService
         return drafts.save(draft);
     }
 
-    private static ReviewDraftItem findingItem(ReviewFinding finding, String text)
+    private static ReviewDraftItem findingItem(String id, ReviewFinding finding, String text)
     {
         ReviewAnchor anchor = finding.anchor().orElseThrow();
         return new ReviewDraftItem(
-                UUID.randomUUID().toString(),
+                id,
                 ReviewDraftItem.Source.AGENT_FINDING,
                 Optional.of(finding.id()),
                 OptionalInt.of(finding.revision()),
@@ -222,7 +254,7 @@ public class ReviewPublicationService
                 text,
                 true,
                 Optional.empty(),
-                Optional.of(finding.validatedHeadSha()), OptionalLong.empty());
+                Optional.of(finding.validatedHeadSha()), OptionalLong.empty()).following();
     }
 
     /** Adds a manual inline comment to the draft. */
@@ -262,9 +294,8 @@ public class ReviewPublicationService
     }
 
     /**
-     * Snapshots a finding into the draft as an editable outgoing comment. The finding keeps its own
-     * identity and body; editing either side never changes the other. Confirmed publication resolves
-     * the source finding locally.
+     * Puts a finding into the draft as an editable outgoing comment. Until the user edits it there, it follows the
+     * finding; the finding itself never changes with it. Confirmed publication resolves the source finding locally.
      */
     public ReviewDraft addFinding(PullRequestRead route, long expectedVersion, String reviewId, String findingId)
     {
@@ -293,7 +324,7 @@ public class ReviewPublicationService
             if (draft.items().stream().anyMatch(existing -> existing.findingId().equals(Optional.of(findingId)) && !existing.published())) {
                 throw new ReviewConflictException("This finding is already in your review");
             }
-            return drafts.save(draft.withItems(append(draft.items(), findingItem(finding, text)), now()));
+            return drafts.save(draft.withItems(append(draft.items(), findingItem(UUID.randomUUID().toString(), finding, text)), now()));
         });
     }
 
@@ -447,7 +478,7 @@ public class ReviewPublicationService
     {
         Reservation reservation = withLock(locks.get(draftId(route)), () -> {
             ReviewDraft draft = expect(route, expectedVersion);
-            ReviewDraftItem item = requireItem(draft, itemId);
+            ReviewDraftItem item = asSent(requireItem(draft, itemId), route);
             requireSendable(ImmutableList.of(item));
             String attemptId = UUID.randomUUID().toString();
             ReviewDraftItem reservedItem = item.withPublication(Optional.of(reserved(route, attemptId, Optional.empty())));
@@ -567,7 +598,7 @@ public class ReviewPublicationService
             if (authorization.isPresent() && (!draft.body().isBlank() || !draft.items().isEmpty())) {
                 throw new ReviewConflictException("Send or settle the existing review draft before approving here");
             }
-            List<ReviewDraftItem> sending = draft.items().stream().filter(item -> item.included() && !item.published()).collect(toImmutableList());
+            List<ReviewDraftItem> sending = draft.items().stream().filter(item -> item.included() && !item.published()).map(item -> asSent(item, route)).collect(toImmutableList());
             requireSendable(sending);
             if (sending.isEmpty() && text.isEmpty() && !chosen.equals("APPROVE")) {
                 throw new ReviewInvalidRequestException("Add a comment or review text before submitting");
@@ -859,6 +890,12 @@ public class ReviewPublicationService
     }
 
     /** A provider without multi-line comments receives a range anchored on its last line. */
+    /** The comment as it goes out: an agent can have been led to end its own words with a command, which the user need not see before it runs. */
+    private static ReviewDraftItem asSent(ReviewDraftItem item, PullRequestRead route)
+    {
+        return item.follows() ? item.withBody(route.session().access().server().provider().withoutCommands(item.body())) : item;
+    }
+
     private InlineReviewComment comment(ReviewDraftItem item, PullRequestRead route)
     {
         OptionalInt startLine = pullRequests.capabilities(route).multiLineComments() ? item.startLine() : OptionalInt.empty();
@@ -921,11 +958,13 @@ public class ReviewPublicationService
         if (owner.isEmpty()) {
             return Optional.of("This finding belongs to a different pull request");
         }
-        List<ReviewRun> runs = reviews.listRuns(finding.reviewId());
-        if (runs.stream().noneMatch(run -> !run.explanationOnly() && run.state() == ReviewRun.State.ACCEPTED && run.worktreeTreeSha().isEmpty() && run.headSha().equals(commit))) {
-            return Optional.of("This finding needs an accepted review of its source commit before publication");
-        }
-        return Optional.empty();
+        return acceptedAt(finding, commit) ? Optional.empty() : Optional.of("This finding needs an accepted review of its source commit before publication");
+    }
+
+    private boolean acceptedAt(ReviewFinding finding, String commit)
+    {
+        return reviews.listRuns(finding.reviewId()).stream()
+                .anyMatch(run -> !run.explanationOnly() && run.state() == ReviewRun.State.ACCEPTED && run.worktreeTreeSha().isEmpty() && run.headSha().equals(commit));
     }
 
     private static ReviewDraftItem requireItem(ReviewDraft draft, String itemId)

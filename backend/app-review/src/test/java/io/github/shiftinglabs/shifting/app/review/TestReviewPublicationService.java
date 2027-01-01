@@ -280,7 +280,18 @@ class TestReviewPublicationService
                 new HostingRepository(20, 2, "repository", REPO, URI.create("https://gitlab.com/" + REPO), URI.create("https://gitlab.com/" + REPO + ".git"),
                         Optional.empty(), Optional.of("main")), NUMBER, "viewer");
 
-        assertThat(service.addFinding(route, 0, REVIEW_ID, FINDING_ID).items().getLast().body()).isEqualTo("Guard the null case\n\n /merge");
+        ReviewDraft draft = service.addFinding(route, 0, REVIEW_ID, FINDING_ID);
+        assertThat(draft.items().getLast().body()).isEqualTo("Guard the null case\n\n /merge");
+
+        // The reviewer's next words are its own too, and what the user wrote is not.
+        ReviewFinding added = reviews.findFinding(FINDING_ID).orElseThrow();
+        reviews.put(added.revised(added.title(), "Guard it\n\n/approve", Optional.empty(), added.severity(), added.anchor(), added.evidence(), REVIEWED_HEAD, NOW));
+        ReviewDraft followed = service.draft(route);
+        when(pullRequests.createReviewComment(eq(route), any())).thenReturn(posted());
+        ReviewDraft sent = service.publishItem(route, followed.version(), lastItemId(followed)).draft();
+        assertThat(sent.items().getLast().body()).isEqualTo("Guard it\n\n /approve");
+        ReviewDraft manual = service.addManual(route, sent.version(), manual("src/Service.java", 12, "Looks right\n\n/approve"));
+        assertThat(service.publishItem(route, manual.version(), lastItemId(manual)).draft().items().getLast().body()).isEqualTo("Looks right\n\n/approve");
     }
 
     @Test
@@ -549,40 +560,80 @@ class TestReviewPublicationService
     }
 
     @Test
-    void savedCommentsStayUnchangedAndEligibleAfterTheirFindingsMoveOn()
+    void commentsInTheReviewFollowTheirFindingsUntilTheUserEditsThem()
     {
         ReviewFinding resolved = finding("f-resolved", 1, "src/A.java", 10, 10, "Resolved later");
         ReviewFinding withdrawn = finding("f-withdrawn", 2, "src/B.java", 20, 20, "Withdrawn later");
         ReviewFinding outdated = finding("f-outdated", 3, "src/C.java", 30, 30, "Outdated later");
         ReviewFinding revised = finding("f-revised", 4, "src/D.java", 40, 40, "Revised later");
         ReviewFinding removed = finding("f-removed", 5, "src/E.java", 50, 50, "Removed later");
-        ImmutableList.of(resolved, withdrawn, outdated, revised, removed).forEach(reviews::put);
+        ReviewFinding reworded = finding("f-reworded", 6, "src/F.java", 60, 60, "Reworded by the user");
+        ReviewFinding kept = finding("f-kept", 7, "src/G.java", 70, 70, "Kept by the user");
+        ImmutableList.of(resolved, withdrawn, outdated, revised, removed, reworded, kept).forEach(reviews::put);
 
         ReviewDraft draft = service.addManual(ROUTE, 0, manual("src/Main.java", 12, "Still fine"));
-        draft = service.addFinding(ROUTE, draft.version(), REVIEW_ID, "f-resolved");
-        draft = service.addFinding(ROUTE, draft.version(), REVIEW_ID, "f-withdrawn");
-        draft = service.addFinding(ROUTE, draft.version(), REVIEW_ID, "f-outdated");
-        draft = service.addFinding(ROUTE, draft.version(), REVIEW_ID, "f-revised");
-        draft = service.addFinding(ROUTE, draft.version(), REVIEW_ID, "f-removed");
+        for (ReviewFinding finding : ImmutableList.of(resolved, withdrawn, outdated, revised, removed, reworded, kept)) {
+            draft = service.addFinding(ROUTE, draft.version(), REVIEW_ID, finding.id());
+        }
+        // Unticked without other words, the comment is still the reviewer's.
+        draft = service.editItem(ROUTE, draft.version(), itemOf(draft, "f-revised").id(), "Revised later", false);
+        draft = service.editItem(ROUTE, draft.version(), itemOf(draft, "f-reworded").id(), "My own words", true);
+        draft = service.editItem(ROUTE, draft.version(), itemOf(draft, "f-kept").id(), "My own claim", true);
 
         reviews.put(resolved.withState(ReviewFinding.State.RESOLVED, Optional.of("fixed it"), NOW));
         reviews.put(withdrawn.withState(ReviewFinding.State.WITHDRAWN, Optional.of("misread the diff"), NOW));
         reviews.put(outdated.pendingReassessment(NOW));
-        reviews.put(revised.revised("Revised title", "Rewritten body", Optional.empty(), Optional.empty(), revised.anchor(), ImmutableList.of(), REVIEWED_HEAD, NOW));
+        reviews.put(revised.revised("Revised title", "Say where it breaks", Optional.empty(), Optional.empty(),
+                Optional.of(new ReviewAnchor("src/D.java", "RIGHT", 41, 43, ImmutableList.of(), ImmutableList.of())), ImmutableList.of(), REVIEWED_HEAD, NOW));
         reviews.findings.remove(removed.id());
+        reviews.put(reworded.revised("Title", "The reviewer's better words", Optional.empty(), Optional.empty(), reworded.anchor(), ImmutableList.of(), REVIEWED_HEAD, NOW));
+        reviews.put(kept.withState(ReviewFinding.State.WITHDRAWN, Optional.of("misread the diff"), NOW));
 
-        assertThat(service.draft(ROUTE)).isEqualTo(draft);
+        ReviewDraft followed = service.draft(ROUTE);
+        assertThat(followed.version()).isGreaterThan(draft.version());
+        assertThat(followed.items()).extracting(ReviewDraftItem::body)
+                .containsExactly("Still fine", "Resolved later", "Outdated later", "Say where it breaks", "Removed later", "My own words", "My own claim");
+        ReviewDraftItem replaced = itemOf(followed, "f-revised");
+        assertThat(replaced.id()).isEqualTo(itemOf(draft, "f-revised").id());
+        assertThat(replaced.included()).isFalse();
+        assertThat(replaced.findingRevision()).hasValue(2);
+        assertThat(replaced.startLine()).hasValue(41);
+        assertThat(replaced.line()).isEqualTo(43);
+        assertThat(service.draft(ROUTE)).isEqualTo(followed);
         verifyNoMoreInteractions(ignoreStubs(pullRequests));
 
+        // A preview opened before the reviewer answered cannot send the earlier words.
+        long before = draft.version();
         when(pullRequests.getPullRequestDetail(ROUTE)).thenReturn(detail());
+        assertThatThrownBy(() -> service.submit(ROUTE, before, "", "COMMENT", REVIEWED_HEAD)).isInstanceOf(ReviewConflictException.class);
         when(pullRequests.submitReview(eq(ROUTE), eq(PR_ID), eq("COMMENT"), eq(""), any(), anyString())).thenReturn(posted());
-        service.submit(ROUTE, draft.version(), "", "COMMENT", REVIEWED_HEAD);
+        service.submit(ROUTE, followed.version(), "", "COMMENT", REVIEWED_HEAD);
 
         ArgumentCaptor<List<InlineReviewComment>> sent = ArgumentCaptor.captor();
         verify(pullRequests).submitReview(eq(ROUTE), eq(PR_ID), eq("COMMENT"), eq(""), sent.capture(), anyString());
         assertThat(sent.getValue()).extracting(InlineReviewComment::body)
-                .containsExactly("Still fine", "Resolved later", "Withdrawn later", "Outdated later",
-                        "Revised later", "Removed later");
+                .containsExactly("Still fine", "Resolved later", "Outdated later", "Removed later", "My own words", "My own claim");
+    }
+
+    private static ReviewDraftItem itemOf(ReviewDraft draft, String findingId)
+    {
+        return draft.items().stream().filter(item -> item.findingId().equals(Optional.of(findingId))).findFirst().orElseThrow();
+    }
+
+    @Test
+    void newWordsWaitForAnAcceptedReviewOfTheirCommitAndASentCommentKeepsItsOwn()
+    {
+        ReviewFinding original = finding(FINDING_ID, 1, "src/Service.java", 118, 131, "Guard the null case");
+        reviews.put(original);
+        ReviewDraft draft = service.addFinding(ROUTE, 0, REVIEW_ID, FINDING_ID);
+        reviews.put(original.revised("Title", "Words about a later commit", Optional.empty(), Optional.empty(), original.anchor(), ImmutableList.of(), CURRENT_HEAD, NOW));
+        assertThat(service.draft(ROUTE)).isEqualTo(draft);
+
+        when(pullRequests.createReviewComment(eq(ROUTE), any())).thenReturn(posted());
+        ReviewDraft sent = service.publishItem(ROUTE, draft.version(), lastItemId(draft)).draft();
+        reviews.put(original.revised("Title", "Words after posting", Optional.empty(), Optional.empty(), original.anchor(), ImmutableList.of(), REVIEWED_HEAD, NOW));
+        assertThat(service.draft(ROUTE)).isEqualTo(sent);
+        assertThat(sent.items().getFirst().body()).isEqualTo("Guard the null case");
     }
 
     @Test
