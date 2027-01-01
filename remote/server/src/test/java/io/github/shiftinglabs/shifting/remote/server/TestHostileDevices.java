@@ -327,8 +327,9 @@ class TestHostileDevices
         assertThat(((Request) sam.next()).state()).isEqualTo(Request.State.WAITING);
         jane.connect(port).join(devices.setupCode(), TestServerSocket.HOST);
 
-        sam.send(new Leave());
-        assertThat(sam.closeCode()).isEqualTo(1000);
+        sam.sendUnlessCutOff(new Leave());
+        // A server still busy with his asking when her Mac comes in finds his request gone, and turns him down before it reads this.
+        assertThat(sam.closeCode()).isIn(1000, 4403);
         assertThat(devices.admitted(jane.id)).isPresent();
     }
 
