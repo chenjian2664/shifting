@@ -212,6 +212,7 @@ class TestPullRequestCheckTools
         assertThat(summary.at("/ci/green").asBoolean()).isFalse();
         assertThat(summary.at("/ci/requiredChecksVerified").asBoolean()).isFalse();
         assertThat(summary.at("/ci/runs/0/jobs/0/name").asText()).isEqualTo("check-commit-messages");
+        assertThat(summary.at("/ci/runs/0/jobs/0/stepCount").asInt()).isEqualTo(1);
         assertThat(summary.at("/ci/runs/0/jobs/0/failedSteps").toString()).contains("Check commit messages");
         verify(rawLogs, never()).cache(any(), any(), any());
 

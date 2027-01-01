@@ -8,6 +8,18 @@ cherry-pick task publishes its pull request. The backend picks the checkout: a
 development task's repairs work in that task's own; the shell never submits a
 local path.
 
+For a transient failure, the agent can request one rerun of the workflow's
+failed jobs. Each rerun needs a fresh diagnosis, a clean checkout with no
+repair to push, and a completed workflow. On the same commit, the first
+request can run immediately. The next two wait at least two and four minutes
+after the corresponding repair turn finishes. Shifting keeps watching during
+the delay and drops the request if the commit or workflow attempt changes.
+Each run has at most three repair turns and three reruns per commit.
+
+After sending a rerun request, Shifting watches for a new workflow attempt
+for up to two minutes. If it cannot confirm the request, it pauses instead
+of sending a duplicate.
+
 Start Shifting in development mode:
 
 ```bash

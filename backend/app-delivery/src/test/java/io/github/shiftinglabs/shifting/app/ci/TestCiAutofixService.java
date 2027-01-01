@@ -1345,8 +1345,69 @@ class TestCiAutofixService
     }
 
     @Test
+    void cancelledBeforeStartingNeedsItsOwnDiagnosisEvenIfTheSameJobFailedOnTheBase()
+    {
+        CiRun original = snapshot.runs().getFirst();
+        CiJob job = original.jobs().getFirst();
+        CiJob cancelled = new CiJob(job.id(), job.runId(), job.name(), 1, "completed", Optional.of("cancelled"), job.url(), ImmutableList.of());
+        CiRun workflow = new CiRun(original.id(), original.definitionId(), original.name(), 1, "completed", original.conclusion(),
+                HEAD, original.url(), ImmutableList.of(cancelled));
+        when(ci.inspect(any(), anyInt())).thenReturn(snapshot(HEAD, BASE, ImmutableList.of(workflow)));
+        when(ci.failedJobsOnBranch(any(), anyLong(), anyString())).thenReturn(ImmutableSet.of(job.name()));
+
+        CiAutofixRun run = service.start(startCommand("no-runner"));
+
+        assertThat(run.waitingOnBase()).isFalse();
+        ArgumentCaptor<StartAgentTurnCommand> turn = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
+        verify(turnService).start(turn.capture());
+        assertThat(turn.getValue().message().text()).contains("failureNotes", "stepCount 0", "request_ci_rerun again");
+        when(turnService.get(turnId)).thenReturn(terminalTurn(TurnState.COMPLETED, Optional.empty()));
+        when(gitService.inspectAgentResult(any())).thenReturn(CiGitInspection.noChange());
+        assertThat(service.advance(service.advance(run.id()).id()).status()).isEqualTo(Status.PAUSED);
+        verify(ci, never()).rerunFailedJobs(any(), anyInt(), any());
+    }
+
+    @Test
+    void aChangedAccountCannotConsumeOrSendAPendingRerun()
+    {
+        CiAutofixRun run = service.start(startCommand("rerun-account"));
+        service.requestRerun(taskId, turnId, 200, "Runner connection lost");
+        when(turnService.get(turnId)).thenReturn(terminalTurn(TurnState.COMPLETED, Optional.empty()));
+        run = service.advance(run.id());
+        when(gitService.inspectAgentResult(any())).thenReturn(CiGitInspection.noChange());
+        when(hosting.storedRead("workspace-1")).thenReturn(route("another-user"));
+
+        run = service.advance(run.id());
+
+        assertThat(run.pauseReason()).contains(PauseReason.RERUN_UNAVAILABLE);
+        assertThat(run.rerunCounter().used()).isZero();
+        assertThat(run.rerunJournal()).isEmpty();
+        verify(ci, never()).rerunFailedJobs(any(), anyInt(), any());
+    }
+
+    @Test
+    void aNewWorkflowAttemptCannotUseAnEarlierAssessmentEvenWhenItListsTheOldJob()
+    {
+        CiAutofixRun run = service.start(startCommand("already-rerun"));
+        service.requestRerun(taskId, turnId, 200, "Runner connection lost");
+        when(turnService.get(turnId)).thenReturn(terminalTurn(TurnState.COMPLETED, Optional.empty()));
+        run = service.advance(run.id());
+        when(gitService.inspectAgentResult(any())).thenReturn(CiGitInspection.noChange());
+        CiRun workflow = snapshot.runs().getFirst();
+        CiRun newer = new CiRun(workflow.id(), workflow.definitionId(), workflow.name(), 2, "in_progress", Optional.empty(), HEAD, workflow.url(), workflow.jobs());
+        when(ci.inspect(any(), anyInt())).thenReturn(snapshot(HEAD, BASE, ImmutableList.of(newer)));
+        assertThat(service.advance(run.id()).attempts()).hasSize(1);
+        when(ci.inspect(any(), anyInt())).thenReturn(failedSnapshot(HEAD, BASE, 2));
+        run = service.advance(run.id());
+        assertThat(run.attempts()).hasSize(2);
+        assertThat(run.rerunCounter().used()).isZero();
+        verify(ci, never()).rerunFailedJobs(any(), anyInt(), any());
+    }
+
+    @Test
     void diagnosesAgainAfterEachFailedRerunUntilTheFixBudgetIsExhausted()
     {
+        Instant now = NOW;
         when(gitService.inspectAgentResult(any())).thenReturn(CiGitInspection.noChange());
         when(ci.rerunFailedJobs(any(), anyInt(), any())).thenReturn(new CiRerunResult(CiRerunResult.Outcome.ACCEPTED, "accepted"));
         CiAutofixRun run = service.start(startCommand("failed-reruns"));
@@ -1356,6 +1417,13 @@ class TestCiAutofixService
             service.requestRerun(taskId, currentTurn, 200, "The runner lost its network connection before tests started");
             when(turnService.get(currentTurn)).thenReturn(terminalTurn(currentTurn, TurnState.COMPLETED, Optional.empty()));
             run = service.advance(run.id());
+            if (attempt > 1) {
+                now = now.plus(Duration.ofMinutes(attempt == 2 ? 2 : 4));
+                CiAutofixService restarted = service(store, Clock.fixed(now.minusSeconds(1), ZoneOffset.UTC));
+                assertThat(restarted.advance(run.id()).rerunJournal()).isEmpty();
+                verify(ci, times(attempt - 1)).rerunFailedJobs(any(), anyInt(), any());
+                service = service(store, Clock.fixed(now, ZoneOffset.UTC));
+            }
             run = service.advance(run.id());
             assertThat(run.rerunJournal()).isPresent();
 
@@ -1365,6 +1433,12 @@ class TestCiAutofixService
             assertThat(run.rerunJournal()).isEmpty();
             assertThat(run.rerunCounter().used()).isEqualTo(attempt);
             assertThat(run.attempts().getLast().observedCiResult()).isEqualTo(CiResult.FAILED);
+            if (attempt == 3) {
+                // Someone else can still rerun CI when our repair budget is spent.
+                when(ci.inspect(any(), anyInt())).thenReturn(pendingSnapshot(HEAD, BASE));
+                assertThat(service.advance(run.id()).status()).isEqualTo(Status.ACTIVE);
+                when(ci.inspect(any(), anyInt())).thenReturn(failedSnapshot(HEAD, BASE, attempt + 2));
+            }
             run = service.advance(run.id());
             if (attempt < 3) {
                 assertThat(run.status()).isEqualTo(Status.ACTIVE);
@@ -2813,7 +2887,7 @@ class TestCiAutofixService
         assertThat(run.waitingOnBase()).isTrue();
         assertThat(run.warnings()).singleElement().satisfies(warning -> {
             assertThat(warning.code()).isEqualTo(CiAutofixRun.BASE_ONLY_WARNING + HEAD);
-            assertThat(warning.message()).isEqualTo("Already failing on main, so CI Autofix waits for the next push: Build / compile.");
+            assertThat(warning.message()).isEqualTo("Jobs with the same names failed on main (Build / compile). CI Autofix waits for the next push.");
         });
         verify(turnService, never()).start(any());
         verify(rebaseService, never()).start(any());
@@ -2832,7 +2906,7 @@ class TestCiAutofixService
         CiAutofixRun run = service.start(startCommand("base-also"));
         assertThat(run.warnings()).singleElement().satisfies(warning -> {
             assertThat(warning.code()).isEqualTo(CiAutofixRun.BASE_ALSO_WARNING + HEAD);
-            assertThat(warning.message()).isEqualTo("Already failing on main, so CI Autofix fixes only the rest: Test / test.");
+            assertThat(warning.message()).isEqualTo("Jobs with the same names failed on main (Test / test). The causes may differ.");
         });
         assertThat(run.waitingOnBase()).isFalse();
         run = service.advance(service.advance(run.id()).id());
@@ -2840,7 +2914,7 @@ class TestCiAutofixService
         ArgumentCaptor<StartAgentTurnCommand> turn = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(turnService).start(turn.capture());
         assertThat(turn.getValue().message().text())
-                .contains("These failed jobs also fail on main and are not caused by this pull request; leave them unchanged:\n- Test / test\n");
+                .contains("These job names also failed on main", "Leave unrelated failures unchanged.\n- Test / test\n");
         assertThat(run.currentTurnId()).contains(turnId.toString());
     }
 

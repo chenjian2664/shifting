@@ -416,6 +416,8 @@ public class GitHubActionsClient
         return Optional.ofNullable(runs.rows()).orElse(ImmutableList.of()).stream().findFirst()
                 .map(run -> fetchJobs(pat, pullRequest, run.id(), positiveOrOne(run.runAttempt()), run.htmlUrl()).stream()
                         .filter(CiJob::actionableFailure)
+                        // A cancelled job that never started cannot establish a failure on the base branch.
+                        .filter(job -> !job.steps().isEmpty() || !job.conclusion().equals(Optional.of("cancelled")))
                         .map(CiJob::name)
                         .collect(toImmutableSet()))
                 .orElse(ImmutableSet.of());

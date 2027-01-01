@@ -768,8 +768,8 @@ describe('CI automation presentation', () => {
     expect(html).not.toContain('Stop automation');
     expect(html).not.toContain('placeholder="Draft your next message…"');
     expect(html).toMatch(/<button[^>]*aria-label="Send message"(?![^>]*disabled)[^>]*>/);
-    expect(ciActivity({ ...CI_PROJECTION, status: 'ACTIVE', activity: 'BASE_FAILURE', canMessage: false })).toBe('Already failing on the base branch');
-    expect(ciActivity({ ...CI_PROJECTION, status: 'ACTIVE', activity: 'WAITING_TO_RERUN', canMessage: false })).toBe('Waiting for all CI to finish');
+    expect(ciActivity({ ...CI_PROJECTION, status: 'ACTIVE', activity: 'BASE_FAILURE', canMessage: false })).toBe('Same jobs failed on the base branch');
+    expect(ciActivity({ ...CI_PROJECTION, status: 'ACTIVE', activity: 'WAITING_TO_RERUN', canMessage: false })).toBe('Waiting to rerun failed checks');
   });
 
   it('keeps the report collapsed when CI is waiting without a decision', () => {

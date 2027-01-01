@@ -32,11 +32,11 @@ export function ciActivity(ci: Pick<AgentDevelopmentCiDto, 'status' | 'activity'
   if (ci.status === 'PAUSED') return ci.canMessage ? 'CI needs your input' : 'Waiting for CI to pass';
   switch (ci.activity) {
     case 'FIXING': return `Fixing CI ${ci.attemptsUsed}/${ci.maxAttempts}`;
-    case 'BASE_FAILURE': return 'Already failing on the base branch';
+    case 'BASE_FAILURE': return 'Same jobs failed on the base branch';
     case 'REBASING': return 'Rebasing CI changes';
     case 'PUSHING': return 'Pushing CI changes';
     case 'RERUNNING_CI': return 'Rerunning CI';
-    case 'WAITING_TO_RERUN': return 'Waiting for all CI to finish';
+    case 'WAITING_TO_RERUN': return 'Waiting to rerun failed checks';
     case 'INSPECTING_GIT': return 'Checking CI changes';
     case 'PREPARING_PUSH': return 'Preparing CI push';
     case 'PREPARING_AGENT': return 'Preparing CI agent';

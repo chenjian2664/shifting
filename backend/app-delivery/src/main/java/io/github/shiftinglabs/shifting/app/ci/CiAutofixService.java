@@ -135,6 +135,7 @@ public class CiAutofixService
     static final int MAXIMUM_MESSAGE_CHARACTERS = 16 * 1024;
 
     private static final int MAXIMUM_SUMMARY_CHARACTERS = 8 * 1024;
+    private static final List<Duration> RERUN_DELAYS = ImmutableList.of(Duration.ZERO, Duration.ofMinutes(2), Duration.ofMinutes(4));
     private static final Duration RERUN_OBSERVATION_PERIOD = Duration.ofMinutes(2);
     private static final Duration SERVER_ERROR_PERIOD = Duration.ofHours(1);
 
@@ -254,7 +255,15 @@ public class CiAutofixService
     private static CiRun proposalWorkflow(CiAutofixAttempt attempt, CiHeadSnapshot snapshot, long jobId)
     {
         checkArgument(attempt.failures().stream().anyMatch(failure -> failure.jobId() == jobId), "jobId is not part of this repair attempt");
-        return workflowWithFailedJob(snapshot, jobId).orElseThrow(() -> new CiAutofixConflictException("The failed job has been replaced"));
+        return diagnosedWorkflow(attempt, snapshot, jobId).orElseThrow(() -> new CiAutofixConflictException("The failed job has been replaced"));
+    }
+
+    private static Optional<CiRun> diagnosedWorkflow(CiAutofixAttempt attempt, CiHeadSnapshot snapshot, long jobId)
+    {
+        // A partial rerun can leave the original job in the list for a newer workflow attempt.
+        return workflowWithFailedJob(snapshot, jobId)
+                .filter(workflow -> attempt.failures().stream().anyMatch(failure -> failure.jobId() == jobId
+                        && failure.runId() == workflow.id() && failure.runAttempt() == workflow.attempt()));
     }
 
     private static Optional<CiRun> workflowWithFailedJob(CiHeadSnapshot snapshot, long jobId)
@@ -1187,8 +1196,8 @@ public class CiAutofixService
         if (failedWorkflow.isEmpty()) {
             return attempt.observedCiResult() == CiResult.PENDING ? run : observeCi(run, attempt, CiResult.PENDING, snapshot, now);
         }
-        if (run.rerunCounter().headSha().filter(snapshot.headSha()::equals).isPresent()
-                && run.rerunCounter().used() >= CiAutofixRun.MAX_RERUNS_PER_HEAD) {
+        int used = run.rerunCounter().headSha().filter(snapshot.headSha()::equals).isPresent() ? run.rerunCounter().used() : 0;
+        if (used >= CiAutofixRun.MAX_RERUNS_PER_HEAD) {
             return pause(run, PauseReason.RERUN_EXHAUSTED, "No committed fix was produced and the failed-job rerun limit is exhausted", now);
         }
 
@@ -1203,23 +1212,28 @@ public class CiAutofixService
             String report = attempt.untrustedAgentNote().map(String::strip).filter(note -> !note.isEmpty()).orElse("No changes made.");
             return pause(run, PauseReason.ERROR, truncate(report, MAXIMUM_SUMMARY_CHARACTERS, "…"), now);
         }
-        Optional<CiRun> requested = workflowWithFailedJob(snapshot, attempt.rerunAssessment().orElseThrow().jobId());
+        Optional<CiRun> requested = diagnosedWorkflow(attempt, snapshot, attempt.rerunAssessment().orElseThrow().jobId());
         if (requested.isEmpty()) {
-            return startNextAttemptOrFinish(run, snapshot, now);
+            return snapshot.pending() ? run : startNextAttemptOrFinish(run, snapshot, now);
         }
         CiRun workflow = requested.orElseThrow();
-        if (!"completed".equals(workflow.status())) {
-            // Failed jobs are rerun only once every job in the run has finished.
+        // The saved assessment and final turn report survive a restart. Keep polling during backoff so a new head or
+        // somebody else's rerun supersedes this request before it consumes a slot.
+        if (!workflow.completed() || workflow.jobs().stream().anyMatch(CiJob::pending) || now.isBefore(attempt.updatedAt().plus(RERUN_DELAYS.get(used)))) {
             return run;
         }
+        Remote remote = remote(run);
+        if (!run.scope().author().equalsIgnoreCase(remote.login())) {
+            return pause(run, PauseReason.RERUN_UNAVAILABLE, "The authenticated hosting account changed before the rerun", now);
+        }
+        ownership.require(run);
         RerunJournal journal = new RerunJournal(attempt.id(), workflow.id(), snapshot.headSha(), workflow.attempt(), now, Optional.empty());
         CiAutofixRun journaled = store.update(run.recordRerunJournal(journal, now));
         CiAutofixRun latest = get(run.id());
         if (latest.version() != journaled.version() || latest.status() != Status.ACTIVE) {
             return latest;
         }
-        Remote remote = remote(run);
-        ownership.require(run);
+        requireRepairAuthority(journaled, remote);
         CiRerunResult result = remote.integration().ci().rerunFailedJobs(remote.target(), run.scope().pullRequest().number(), new RerunFailedJobsCommand(
                 workflow.id(),
                 snapshot.headSha(),
@@ -1335,6 +1349,9 @@ public class CiAutofixService
     private CiAutofixRun startNextAttemptOrFinish(CiAutofixRun run, CiHeadSnapshot snapshot, Instant now)
     {
         if (run.attemptsUsed() >= CiAutofixRun.MAX_FIX_ATTEMPTS) {
+            if (snapshot.pending()) {
+                return run;
+            }
             return finishRun(run, FinishReason.MAX_ATTEMPTS, "CI still fails after " + run.attemptsUsed() + " fix attempts", now);
         }
         return snapshot.actionableFailures().isEmpty() ? run : prepareFixAttempt(run, repairWorkspace.requireOpenTask(run), snapshot);

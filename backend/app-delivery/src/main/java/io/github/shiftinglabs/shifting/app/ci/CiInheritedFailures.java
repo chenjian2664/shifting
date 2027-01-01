@@ -87,8 +87,8 @@ final class CiInheritedFailures
         boolean only = snapshot.actionableFailures().stream().allMatch(job -> inherited.containsKey(job.id()));
         String code = (only ? CiAutofixRun.BASE_ONLY_WARNING : CiAutofixRun.BASE_ALSO_WARNING) + snapshot.headSha();
         if (run.warnings().stream().noneMatch(warning -> warning.code().equals(code))) {
-            String message = truncate("Already failing on " + run.scope().baseRef() + (only ? ", so CI Autofix waits for the next push: " : ", so CI Autofix fixes only the rest: ")
-                    + String.join(", ", inherited.values()) + ".", 2000, "…");
+            String message = truncate("Jobs with the same names failed on " + run.scope().baseRef() + " (" + String.join(", ", inherited.values()) + "). "
+                    + (only ? "CI Autofix waits for the next push." : "The causes may differ."), 2000, "…");
             return Optional.of(store.update(run.addWarning(new Warning(code, message, now), now)));
         }
         return only ? Optional.of(run) : Optional.empty();
@@ -118,7 +118,11 @@ final class CiInheritedFailures
         Remote remote = remotes.apply(run);
         ImmutableMap.Builder<Long, String> inherited = ImmutableMap.builder();
         for (CiRun workflow : snapshot.runs()) {
-            List<CiJob> failed = workflow.jobs().stream().filter(CiJob::actionableFailure).collect(toImmutableList());
+            // A cancelled job that never started says nothing about the code, even when its name also appears on the base.
+            List<CiJob> failed = workflow.jobs().stream()
+                    .filter(CiJob::actionableFailure)
+                    .filter(job -> !job.steps().isEmpty() || !job.conclusion().equals(Optional.of("cancelled")))
+                    .collect(toImmutableList());
             if (failed.isEmpty()) {
                 continue;
             }

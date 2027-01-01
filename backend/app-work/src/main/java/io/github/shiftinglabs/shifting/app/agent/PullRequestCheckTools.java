@@ -147,7 +147,8 @@ public class PullRequestCheckTools
             does not establish flakiness. Repair deterministic failures such as description validation, compilation or
             reproducible assertions instead. This saves an assessment for Shifting to consider after the turn, without
             directly rerunning anything. Each accepted request allows one rerun of that workflow's failed jobs.
-            After a failed rerun, diagnose the new evidence and repair the cause; explain any unrepairable blocker.
+            After a failed rerun, diagnose the new evidence. A new failureNotes report that no runner was
+            acquired before any steps ran warrants a fresh request. Cancellation or missing logs alone do not.
             """;
     private static final String RERUN_SCHEMA = ToolSchemas.json(ToolSchemas.object(ImmutableMap.of(
             "jobId", ImmutableMap.of("type", "integer", "minimum", 1, "maximum", Long.MAX_VALUE),
@@ -655,7 +656,7 @@ public class PullRequestCheckTools
     private ObjectNode job(CiJob job)
     {
         ObjectNode result = objectMapper.createObjectNode().put("id", job.id()).put("attempt", job.attempt())
-                .put("status", job.status()).put("conclusion", job.conclusion().orElse(null));
+                .put("status", job.status()).put("conclusion", job.conclusion().orElse(null)).put("stepCount", job.steps().size());
         text(result, "name", job.name(), 500);
         ArrayNode steps = result.putArray("failedSteps");
         job.failedSteps().stream().limit(5).forEach(step -> steps.add(step.name()));

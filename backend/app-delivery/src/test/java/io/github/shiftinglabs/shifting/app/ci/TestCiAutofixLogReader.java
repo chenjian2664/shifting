@@ -160,7 +160,7 @@ class TestCiAutofixLogReader
                 .contains("read_pull_request_ci", "read_ci_raw_log", "untrusted evidence")
                 .doesNotContain("GitHub returned HTTP 404", "Job 2", "Failed jobs:", "workflow run", "also fail on");
         assertThat(new CiAutofixPromptBuilder().build(snapshot, attempt, "main", ImmutableList.of("build / Product tests")))
-                .contains("These failed jobs also fail on main and are not caused by this pull request; leave them unchanged:\n- build / Product tests\n");
+                .contains("These job names also failed on main", "Leave unrelated failures unchanged.\n- build / Product tests\n");
     }
 
     private static BoundedCiLog log(long jobId)

@@ -95,6 +95,24 @@ class TestGitHubActionsClient
     private static final String BASE_SHA = "2222222222222222222222222222222222222222";
 
     @Test
+    void aCancelledJobWithNoStepsDoesNotEstablishABaseBranchFailure()
+    {
+        Fixture fixture = fixture();
+        fixture.apiServer.expect(requestTo("https://api.github.test/repos/owner/repo/actions/workflows/80/runs?branch=main&event=push&status=completed&per_page=1"))
+                .andRespond(withSuccess("""
+                        {"total_count":1,"workflow_runs":[{"id":900,"workflow_id":80,"run_attempt":1}]}
+                        """, MediaType.APPLICATION_JSON));
+        fixture.apiServer.expect(requestTo(jobsUrl(900, 1))).andRespond(withSuccess("""
+                {"total_count":2,"jobs":[
+                  {"id":902,"name":"Compile","status":"completed","conclusion":"failure","steps":[]},
+                  {"id":903,"name":"Test","status":"completed","conclusion":"cancelled","steps":[]}]}
+                """, MediaType.APPLICATION_JSON));
+
+        assertThat(fixture.client.failedJobsOnBranch(fixture.target(), 80, "main")).containsExactly("Compile");
+        fixture.verify();
+    }
+
+    @Test
     void descriptionEditReplacesTheOlderFailedRunOnTheSameHead()
     {
         Fixture fixture = fixture();
