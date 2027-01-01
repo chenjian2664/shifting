@@ -162,7 +162,7 @@ final class SignInPages
             case FULL -> card("Sign-up is full for now", "More people get in as we grow. Shifting works without it.", download("btn"));
             case TOO_MANY -> card("Too many tries from your network", "Try again in an hour. That keeps people from guessing codes.", "");
             case NO_CODE -> form(asker, "", Optional.empty())
-                    + card("No code yet?", "Ask someone who’s here already. Shifting works without it, only without Chats.", download("btn")) + finePrint();
+                    + card("No code yet?", "Ask someone who’s here already. Shifting works without it.", download("btn")) + finePrint();
             case null, default -> form(asker, typed, refusal) + finePrint();
         };
         return page("Create your " + service + " account", entering("Have an account?", "Sign in", "/sign-in", asker), """
